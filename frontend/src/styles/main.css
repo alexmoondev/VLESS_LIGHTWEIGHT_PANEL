@@ -1,4 +1,9 @@
-/* ================= VLESS Panel — тема (тёмная) ================= */
+/* ================= VLESS Panel — тёмная тема, оранжевый градиент ================= */
+
+@import '@fontsource/montserrat/400.css';
+@import '@fontsource/montserrat/500.css';
+@import '@fontsource/montserrat/600.css';
+@import '@fontsource/montserrat/700.css';
 
 :root {
   --bg: #0e1117;
@@ -8,12 +13,14 @@
   --border: #262f44;
   --text: #e7ebf4;
   --muted: #8b95aa;
-  --accent: #4f8cff;
-  --accent-2: #25c8a8;
+  --accent: #ff7d2e;
+  --accent-2: #ffa426;
+  --grad: linear-gradient(135deg, #ffa426, #ff5722);
+  --ok-green: #2ecc71;
   --danger: #ff5c6c;
   --warn: #f0b34e;
   --crit: #ff5c6c;
-  --radius: 14px;
+  --radius: 0;
   --shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
   --sidebar-w: 236px;
 }
@@ -32,7 +39,7 @@ body {
 body {
   background: var(--bg);
   color: var(--text);
-  font-family: 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif;
+  font-family: 'Montserrat', 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif;
   font-size: 14.5px;
   line-height: 1.5;
 }
@@ -48,7 +55,7 @@ h2 {
 code {
   background: var(--panel-2);
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: 0;
   padding: 1px 6px;
   font-size: 0.85em;
 }
@@ -72,7 +79,7 @@ code {
   border: 1px solid var(--border);
   background: var(--panel-2);
   color: var(--text);
-  border-radius: 10px;
+  border-radius: 0;
   padding: 9px 16px;
   font-size: 0.92rem;
   font-family: inherit;
@@ -101,7 +108,7 @@ code {
 .btn.small {
   padding: 5px 10px;
   font-size: 0.8rem;
-  border-radius: 8px;
+  border-radius: 0;
 }
 .btn.block {
   width: 100%;
@@ -118,7 +125,7 @@ select {
   background: var(--bg-soft);
   color: var(--text);
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: 0;
   padding: 10px 12px;
   font-family: inherit;
   font-size: 0.95rem;
@@ -128,7 +135,7 @@ select {
 input:focus,
 select:focus {
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(79, 140, 255, 0.2);
+  box-shadow: 0 0 0 3px rgba(255, 125, 46, 0.2);
 }
 
 .field {
@@ -155,8 +162,8 @@ select:focus {
   justify-content: center;
   padding: 24px;
   background:
-    radial-gradient(800px 500px at 15% 0%, rgba(79, 140, 255, 0.14), transparent 60%),
-    radial-gradient(700px 500px at 90% 100%, rgba(37, 200, 168, 0.1), transparent 60%),
+    radial-gradient(800px 500px at 15% 0%, rgba(255, 125, 46, 0.14), transparent 60%),
+    radial-gradient(700px 500px at 90% 100%, rgba(255, 164, 38, 0.1), transparent 60%),
     var(--bg);
 }
 
@@ -165,7 +172,7 @@ select:focus {
   max-width: 380px;
   background: var(--panel);
   border: 1px solid var(--border);
-  border-radius: 18px;
+  border-radius: 0;
   padding: 34px 30px 24px;
   box-shadow: var(--shadow);
   text-align: center;
@@ -177,10 +184,10 @@ select:focus {
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: 18px;
+  border-radius: 0;
   color: #fff;
-  background: linear-gradient(135deg, var(--accent), var(--accent-2));
-  box-shadow: 0 8px 24px rgba(79, 140, 255, 0.35);
+  background: var(--grad);
+  box-shadow: 0 8px 24px rgba(255, 125, 46, 0.35);
 }
 .login-card h1 {
   font-size: 1.3rem;
@@ -195,7 +202,16 @@ select:focus {
   background: rgba(255, 92, 108, 0.12);
   border: 1px solid rgba(255, 92, 108, 0.4);
   color: #ffaab4;
-  border-radius: 10px;
+  border-radius: 0;
+  padding: 9px 12px;
+  font-size: 0.85rem;
+  margin-bottom: 14px;
+}
+.form-success {
+  background: rgba(255, 164, 38, 0.1);
+  border: 1px solid rgba(255, 125, 46, 0.45);
+  color: #ffc98f;
+  border-radius: 0;
   padding: 9px 12px;
   font-size: 0.85rem;
   margin-bottom: 14px;
@@ -236,8 +252,8 @@ select:focus {
   width: 36px;
   height: 36px;
   color: #fff;
-  border-radius: 10px;
-  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  border-radius: 0;
+  background: var(--grad);
   flex-shrink: 0;
 }
 .brand-name {
@@ -251,10 +267,10 @@ select:focus {
   letter-spacing: 0.6px;
   text-transform: uppercase;
   color: var(--accent-2);
-  border: 1px solid rgba(37, 200, 168, 0.4);
-  background: rgba(37, 200, 168, 0.08);
+  border: 1px solid rgba(255, 164, 38, 0.4);
+  background: rgba(255, 164, 38, 0.08);
   padding: 2px 7px;
-  border-radius: 999px;
+  border-radius: 0;
 }
 
 .nav {
@@ -268,7 +284,7 @@ select:focus {
   align-items: center;
   gap: 11px;
   padding: 10px 12px;
-  border-radius: 10px;
+  border-radius: 0;
   color: var(--muted);
   text-decoration: none;
   transition: background 0.15s, color 0.15s;
@@ -281,7 +297,7 @@ select:focus {
   color: var(--text);
 }
 .nav-link.active {
-  background: rgba(79, 140, 255, 0.14);
+  background: rgba(255, 125, 46, 0.14);
   color: var(--accent);
   font-weight: 600;
 }
@@ -331,16 +347,16 @@ select:focus {
   gap: 5px;
   font-size: 0.75rem;
   font-weight: 600;
-  border-radius: 999px;
+  border-radius: 0;
   padding: 3px 10px;
   border: 1px solid var(--border);
   color: var(--muted);
   white-space: nowrap;
 }
 .pill.ok {
-  color: var(--accent-2);
-  border-color: rgba(37, 200, 168, 0.4);
-  background: rgba(37, 200, 168, 0.08);
+  color: var(--ok-green);
+  border-color: rgba(46, 204, 113, 0.4);
+  background: rgba(46, 204, 113, 0.08);
 }
 .pill.err {
   color: var(--danger);
@@ -349,8 +365,8 @@ select:focus {
 }
 .pill.accent {
   color: var(--accent);
-  border-color: rgba(79, 140, 255, 0.4);
-  background: rgba(79, 140, 255, 0.08);
+  border-color: rgba(255, 125, 46, 0.4);
+  background: rgba(255, 125, 46, 0.08);
 }
 .pill.live {
   color: var(--muted);
@@ -360,7 +376,7 @@ select:focus {
 .card {
   background: var(--panel);
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: 0;
   padding: 18px;
 }
 
@@ -410,7 +426,7 @@ select:focus {
   display: flex;
   align-items: center;
   gap: 10px;
-  border-radius: 12px;
+  border-radius: 0;
   padding: 12px 16px;
   font-size: 0.88rem;
   border: 1px solid var(--border);
@@ -420,8 +436,8 @@ select:focus {
   flex-shrink: 0;
 }
 .banner.info {
-  background: rgba(79, 140, 255, 0.07);
-  border-color: rgba(79, 140, 255, 0.3);
+  background: rgba(255, 125, 46, 0.07);
+  border-color: rgba(255, 125, 46, 0.3);
   color: #b9d1ff;
 }
 .banner.soon {
@@ -441,9 +457,9 @@ select:focus {
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: 20px;
+  border-radius: 0;
   color: var(--accent);
-  background: rgba(79, 140, 255, 0.1);
+  background: rgba(255, 125, 46, 0.1);
 }
 
 .settings-kv {
@@ -489,20 +505,20 @@ select:focus {
   justify-content: center;
   width: 34px;
   height: 34px;
-  border-radius: 10px;
+  border-radius: 0;
   flex-shrink: 0;
 }
 .stat-icon.cpu {
   color: var(--accent);
-  background: rgba(79, 140, 255, 0.12);
+  background: rgba(255, 125, 46, 0.12);
 }
 .stat-icon.mem {
   color: var(--accent-2);
-  background: rgba(37, 200, 168, 0.12);
+  background: rgba(255, 164, 38, 0.12);
 }
 .stat-icon.swap {
-  color: #b678f0;
-  background: rgba(182, 120, 240, 0.12);
+  color: var(--crit);
+  background: rgba(255, 92, 108, 0.12);
 }
 .stat-icon.net {
   color: #f0b34e;
@@ -510,20 +526,20 @@ select:focus {
 }
 .stat-icon.nodes {
   color: var(--accent);
-  background: rgba(79, 140, 255, 0.12);
+  background: rgba(255, 125, 46, 0.12);
 }
 
 .progress {
   height: 8px;
   background: var(--bg-soft);
-  border-radius: 999px;
+  border-radius: 0;
   overflow: hidden;
 }
 .progress-fill {
   height: 100%;
   width: 0;
-  border-radius: 999px;
-  background: var(--accent-2);
+  border-radius: 0;
+  background: var(--grad);
   transition: width 0.5s ease, background 0.3s;
 }
 .progress-fill.warn {

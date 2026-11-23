@@ -42,6 +42,16 @@ export const api = {
 
   me: () => request<{ username: string }>('/api/auth/me'),
 
+  changeCredentials: (currentPassword: string, newUsername?: string, newPassword?: string) =>
+    request<{ username: string }>('/api/auth/credentials', {
+      method: 'POST',
+      body: JSON.stringify({
+        current_password: currentPassword,
+        new_username: newUsername?.trim() || undefined,
+        new_password: newPassword || undefined,
+      }),
+    }),
+
   stats: () => request<import('./types').StatsSnapshot>('/api/stats/system'),
 
   nodes: () => request<{ nodes: import('./types').NodeInfo[] }>('/api/nodes'),

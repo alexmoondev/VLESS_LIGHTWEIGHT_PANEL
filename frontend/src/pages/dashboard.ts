@@ -7,11 +7,11 @@ import { $, esc, fmtBytes, fmtPct, fmtRate } from '../util'
 
 const POLL_MS = 2000
 const COLOR = {
-  cpu: '#4f8cff',
-  mem: '#25c8a8',
-  swap: '#b678f0',
-  rx: '#4f8cff',
-  tx: '#25c8a8',
+  cpu: '#ff7d2e',
+  mem: '#ffa426',
+  swap: '#ff5c6c',
+  rx: '#ff7d2e',
+  tx: '#ffd166',
 }
 
 export function renderDashboard(container: HTMLElement): () => void {

@@ -105,6 +105,15 @@ window.addEventListener('auth:unauthorized', () => {
 })
 window.addEventListener('auth:logout', doLogout)
 
+// Обновить закэшированное имя пользователя (после смены учётных данных).
+window.addEventListener('auth:username', (e) => {
+  const detail = (e as CustomEvent<string>).detail
+  if (detail) {
+    username = detail
+    rerender()
+  }
+})
+
 // Первый рендер
 render()
 

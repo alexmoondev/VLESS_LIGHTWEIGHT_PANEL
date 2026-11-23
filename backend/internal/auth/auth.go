@@ -15,7 +15,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
-const sessionCookie = "plp_session"
+const SessionCookie = "plp_session"
 
 var ErrInvalidCredentials = errors.New("invalid username or password")
 
@@ -44,6 +44,24 @@ func NewManager(username, passwordHash, envPassword, secret string, ttl time.Dur
 	}
 }
 
+// VerifyPassword проверяет текущий пароль администратора (для смены учётных данных).
+func (m *Manager) VerifyPassword(pass string) bool {
+	if len(m.passwordHash) > 0 {
+		return bcrypt.CompareHashAndPassword(m.passwordHash, []byte(pass)) == nil
+	}
+	return subtle.ConstantTimeCompare([]byte(pass), []byte(m.envPassword)) == 1
+}
+
+// Username возвращает текущий логин администратора.
+func (m *Manager) Username() string { return m.username }
+
+// SetCredentials обновляет учётные данные в памяти (вызывается после
+// успешной смены логина/пароля; сам вызов подтверждает знание текущего пароля).
+func (m *Manager) SetCredentials(username string, passwordHash []byte) {
+	m.username = username
+	m.passwordHash = passwordHash
+}
+
 // Login проверяет учётные данные и возвращает подписанный токен сессии.
 func (m *Manager) Login(user, pass string) (string, error) {
 	userOK := subtle.ConstantTimeCompare([]byte(user), []byte(m.username)) == 1
@@ -52,18 +70,19 @@ func (m *Manager) Login(user, pass string) (string, error) {
 	}
 
 	var passOK bool
-	if m.envPassword != "" {
-		passOK = subtle.ConstantTimeCompare([]byte(pass), []byte(m.envPassword)) == 1
-	} else {
+	if len(m.passwordHash) > 0 {
 		passOK = bcrypt.CompareHashAndPassword(m.passwordHash, []byte(pass)) == nil
+	} else {
+		passOK = subtle.ConstantTimeCompare([]byte(pass), []byte(m.envPassword)) == 1
 	}
 	if !passOK {
 		return "", ErrInvalidCredentials
 	}
-	return m.sign(user)
+	return m.Sign(user)
 }
 
-func (m *Manager) sign(user string) (string, error) {
+// Sign выдаёт подписанный токен сессии для указанного пользователя.
+func (m *Manager) Sign(user string) (string, error) {
 	payload, err := json.Marshal(tokenPayload{User: user, Exp: time.Now().Add(m.ttl).Unix()})
 	if err != nil {
 		return "", err
@@ -116,7 +135,7 @@ const userKey ctxKey = 1
 // Require — middleware: пропускает только запросы с валидной сессией.
 func (m *Manager) Require(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		c, err := r.Cookie(sessionCookie)
+		c, err := r.Cookie(SessionCookie)
 		if err != nil {
 			unauthorized(w)
 			return
@@ -151,7 +170,7 @@ func (m *Manager) HandleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.SetCookie(w, &http.Cookie{
-		Name:     sessionCookie,
+		Name:     SessionCookie,
 		Value:    token,
 		Path:     "/",
 		HttpOnly: true,
@@ -163,7 +182,7 @@ func (m *Manager) HandleLogin(w http.ResponseWriter, r *http.Request) {
 
 func (m *Manager) HandleLogout(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, &http.Cookie{
-		Name:     sessionCookie,
+		Name:     SessionCookie,
 		Value:    "",
 		Path:     "/",
 		HttpOnly: true,

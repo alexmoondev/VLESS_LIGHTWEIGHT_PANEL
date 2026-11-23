@@ -13,17 +13,20 @@ import (
 // Config — конфигурация панели. Хранится в config.json рядом с бинарником,
 // может быть переопределена переменными окружения PLP_*.
 type Config struct {
-	Listen           string `json:"listen"`
-	AdminUsername    string `json:"admin_username"`
+	Listen            string `json:"listen"`
+	AdminUsername     string `json:"admin_username"`
 	AdminPasswordHash string `json:"admin_password_hash"`
 
 	// AdminPasswordEnv задаётся только через переменную окружения,
 	// в файл конфигурации не пишется.
 	AdminPasswordEnv string `json:"-"`
 
-	SessionSecret    string `json:"session_secret"`
-	SessionTTLHours  int    `json:"session_ttl_hours"`
+	SessionSecret        string `json:"session_secret"`
+	SessionTTLHours      int    `json:"session_ttl_hours"`
 	DefaultAdminPassword string `json:"default_admin_password"`
+
+	// Path — путь файла, из которого загружена конфигурация (для Save).
+	Path string `json:"-"`
 }
 
 func defaults() Config {
@@ -45,6 +48,7 @@ func Load() (*Config, error) {
 	if path == "" {
 		path = "config.json"
 	}
+	cfg.Path = path
 
 	data, err := os.ReadFile(path)
 	switch {
@@ -94,4 +98,17 @@ func Load() (*Config, error) {
 // UsesDefaultPassword сообщает, что администратор ещё не задал свой пароль.
 func (c *Config) UsesDefaultPassword() bool {
 	return c.AdminPasswordEnv == "" && c.AdminPasswordHash == ""
+}
+
+// Save сохраняет конфигурацию в файл, без окружения-секретов.
+func (c *Config) Save() error {
+	out, err := json.MarshalIndent(c, "", "  ")
+	if err != nil {
+		return err
+	}
+	path := c.Path
+	if path == "" {
+		path = "config.json"
+	}
+	return os.WriteFile(path, out, 0o600)
 }

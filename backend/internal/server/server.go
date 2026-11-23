@@ -14,13 +14,15 @@ import (
 	"vlesspanel/backend/internal/auth"
 	"vlesspanel/backend/internal/config"
 	"vlesspanel/backend/internal/stats"
+
+	"golang.org/x/crypto/bcrypt"
 )
 
 type Server struct {
-	cfg    *config.Config
-	auth   *auth.Manager
-	stats  *stats.Collector
-	mux    *http.ServeMux
+	cfg   *config.Config
+	auth  *auth.Manager
+	stats *stats.Collector
+	mux   *http.ServeMux
 }
 
 func New(cfg *config.Config, dist embed.FS) *Server {
@@ -60,6 +62,7 @@ func (s *Server) routes(dist embed.FS) {
 	// Только с валидной сессией
 	mux.HandleFunc("POST /api/auth/logout", s.auth.Require(s.auth.HandleLogout))
 	mux.HandleFunc("GET /api/auth/me", s.auth.Require(s.auth.HandleMe))
+	mux.HandleFunc("POST /api/auth/credentials", s.auth.Require(s.handleCredentials))
 	mux.HandleFunc("GET /api/stats/system", s.auth.Require(s.handleStats))
 
 	// Заглушки под будущие разделы (Standalone)
@@ -78,18 +81,84 @@ func (s *Server) handleStats(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.stats.Snapshot())
 }
 
+// handleCredentials меняет логин и/или пароль администратора.
+// Требует текущий пароль; новая учётная запись сохраняется в config.json,
+// после чего клиенту выдаётся свежая сессия с новым логином.
+func (s *Server) handleCredentials(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		CurrentPassword string  `json:"current_password"`
+		NewUsername     *string `json:"new_username"`
+		NewPassword     *string `json:"new_password"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		httpError(w, http.StatusBadRequest, "invalid json")
+		return
+	}
+	if !s.auth.VerifyPassword(req.CurrentPassword) {
+		httpError(w, http.StatusForbidden, "wrong current password")
+		return
+	}
+
+	newUser := strings.TrimSpace(s.auth.Username())
+	if req.NewUsername != nil && strings.TrimSpace(*req.NewUsername) != "" {
+		if len(strings.TrimSpace(*req.NewUsername)) < 3 {
+			httpError(w, http.StatusBadRequest, "username too short (min 3)")
+			return
+		}
+		newUser = strings.TrimSpace(*req.NewUsername)
+	}
+
+	newPass := req.CurrentPassword
+	if req.NewPassword != nil && *req.NewPassword != "" {
+		newPass = *req.NewPassword
+	}
+	if len(newPass) < 6 {
+		httpError(w, http.StatusBadRequest, "password too short (min 6)")
+		return
+	}
+	hash, err := bcrypt.GenerateFromPassword([]byte(newPass), bcrypt.DefaultCost)
+	if err != nil {
+		httpError(w, http.StatusInternalServerError, "hash error")
+		return
+	}
+
+	s.cfg.AdminUsername = newUser
+	s.cfg.AdminPasswordHash = string(hash)
+	if err := s.cfg.Save(); err != nil {
+		httpError(w, http.StatusInternalServerError, "save config: "+err.Error())
+		return
+	}
+	s.auth.SetCredentials(newUser, hash)
+
+	// Перевыпускаем сессию с новым логином, чтобы пользователя не разлогинило.
+	token, err := s.auth.Sign(newUser)
+	if err != nil {
+		httpError(w, http.StatusInternalServerError, "session error")
+		return
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name:     auth.SessionCookie,
+		Value:    token,
+		Path:     "/",
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+		MaxAge:   int((time.Duration(s.cfg.SessionTTLHours) * time.Hour).Seconds()),
+	})
+	writeJSON(w, http.StatusOK, map[string]string{"username": newUser})
+}
+
 // handleNodes: пока Standalone — единственная локальная нода.
 func (s *Server) handleNodes(w http.ResponseWriter, r *http.Request) {
 	snap := s.stats.Snapshot()
 	node := map[string]any{
-		"id":           "local",
-		"name":         snap.Hostname,
-		"type":         "standalone",
-		"status":       "online",
-		"host":         "127.0.0.1",
-		"cpu_model":    snap.CPUModel,
-		"cpu_cores":    snap.CPUCores,
-		"os":           snap.OSName,
+		"id":        "local",
+		"name":      snap.Hostname,
+		"type":      "standalone",
+		"status":    "online",
+		"host":      "127.0.0.1",
+		"cpu_model": snap.CPUModel,
+		"cpu_cores": snap.CPUCores,
+		"os":        snap.OSName,
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"nodes": []any{node}})
 }
@@ -103,8 +172,8 @@ func (s *Server) handleEmptyList(kind string) http.HandlerFunc {
 func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"panel": map[string]any{
-			"name":          "VLESS Panel",
-			"listen":        s.cfg.Listen,
+			"name":           "VLESS Panel",
+			"listen":         s.cfg.Listen,
 			"admin_username": s.cfg.AdminUsername,
 		},
 		"xray": map[string]any{
@@ -167,6 +236,10 @@ type statusRecorder struct {
 func (r *statusRecorder) WriteHeader(code int) {
 	r.status = code
 	r.ResponseWriter.WriteHeader(code)
+}
+
+func httpError(w http.ResponseWriter, code int, msg string) {
+	writeJSON(w, code, map[string]string{"error": msg})
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
