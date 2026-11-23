@@ -1,5 +1,5 @@
 export const ru = {
-  brand: 'VLESS Panel',
+  brand: 'MiniLAN',
   nav: {
     dashboard: 'Дашборд',
     nodes: 'Ноды',

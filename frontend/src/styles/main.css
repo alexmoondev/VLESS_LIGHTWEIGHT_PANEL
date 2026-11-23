@@ -184,7 +184,7 @@ select:focus {
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: 0;
+  border-radius: 5%;
   color: #fff;
   background: var(--grad);
   box-shadow: 0 8px 24px rgba(255, 125, 46, 0.35);

@@ -1,7 +1,7 @@
 import type { Dict } from './ru'
 
 export const en: Dict = {
-  brand: 'VLESS Panel',
+  brand: 'MiniLAN',
   nav: {
     dashboard: 'Dashboard',
     nodes: 'Nodes',
