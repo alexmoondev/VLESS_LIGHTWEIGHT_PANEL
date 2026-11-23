@@ -91,7 +91,8 @@ export DEBIAN_FRONTEND=noninteractive LC_ALL=C
 request() { curl --fail --silent --show-error --connect-timeout 10 --max-time 30 "$@"; }
 download() {
     request --proto '=https' --proto-redir '=https' --location \
-        --retry 2 --max-time 300 --output "$2" "$1"
+        --retry 2 --max-time 300 --output "$2" "$1" ||
+        die "Не удалось скачать $1"
 }
 verify_sha() { printf '%s  %s\n' "$1" "$2" | sha256sum --check --status; }
 
@@ -238,7 +239,8 @@ node_url=https://nodejs.org/dist/latest-v22.x
 download "$node_url/SHASUMS256.txt" "$work/node-shas"
 read -r node_sha node_archive < <(awk -v arch="$node_arch" '$2 ~ ("^node-v22\\.[0-9]+\\.[0-9]+-linux-" arch "\\.tar\\.xz$") {print; exit}' "$work/node-shas") ||
     die 'Архив Node.js для этой архитектуры отсутствует в списке контрольных сумм.'
-download "https://nodejs.org/dist/${node_archive%-linux-*}/$node_archive" "$work/$node_archive"
+node_release=${node_archive#node-}
+download "https://nodejs.org/dist/${node_release%-linux-*}/$node_archive" "$work/$node_archive"
 verify_sha "$node_sha" "$work/$node_archive" || die 'SHA256 архива Node.js не совпала.'
 tar -xJf "$work/$node_archive" -C "$work"
 export PATH="$work/${node_archive%.tar.xz}/bin:$PATH"
