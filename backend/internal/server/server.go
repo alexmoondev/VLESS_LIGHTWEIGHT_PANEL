@@ -5,49 +5,99 @@ import (
 	"context"
 	"embed"
 	"encoding/json"
+	"errors"
 	"io/fs"
 	"log"
+	"net"
 	"net/http"
+	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"vlesspanel/backend/internal/auth"
 	"vlesspanel/backend/internal/config"
+	"vlesspanel/backend/internal/standalone"
 	"vlesspanel/backend/internal/stats"
 
 	"golang.org/x/crypto/bcrypt"
 )
 
 type Server struct {
-	cfg   *config.Config
-	auth  *auth.Manager
-	stats *stats.Collector
-	mux   *http.ServeMux
+	cfg           *config.Config
+	auth          *auth.Manager
+	stats         *stats.Collector
+	mux           *http.ServeMux
+	xray          *standalone.Manager
+	credentialsMu sync.Mutex
 }
 
-func New(cfg *config.Config, dist embed.FS) *Server {
+func New(cfg *config.Config, dist embed.FS) (*Server, error) {
+	statePath := cfg.StatePath
+	if statePath == "" {
+		statePath = filepath.Join(filepath.Dir(cfg.Path), "panel-state.json")
+	}
+	xray, err := standalone.New(statePath, cfg.PanelDomain, cfg.XrayBinary)
+	if err != nil {
+		return nil, err
+	}
 	s := &Server{
 		cfg:   cfg,
-		auth:  auth.NewManager(cfg.AdminUsername, cfg.AdminPasswordHash, cfg.AdminPasswordEnv, cfg.SessionSecret, time.Duration(cfg.SessionTTLHours)*time.Hour),
+		auth:  auth.NewManager(cfg.AdminUsername, cfg.AdminPasswordHash, cfg.AdminPasswordEnv, cfg.SessionSecret, time.Duration(cfg.SessionTTLHours)*time.Hour, cfg.SecureCookies),
 		stats: stats.NewCollector(),
+		xray:  xray,
+	}
+	if cfg.SecureCookies && (cfg.UsesDefaultPassword() || s.auth.VerifyPassword("admin123")) {
+		return nil, errors.New("set a unique administrator password before enabling secure cookies")
 	}
 	s.routes(dist)
-	return s
+	return s, nil
 }
 
 // Run запускает сборщик метрик и HTTP-сервер.
-func (s *Server) Run() error {
-	ctx, cancel := context.WithCancel(context.Background())
+func (s *Server) Run(ctx context.Context) error {
+	listener, err := net.Listen("tcp", s.cfg.Listen)
+	if err != nil {
+		return err
+	}
+	runCtx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	go s.stats.Run(ctx)
+	go s.stats.Run(runCtx)
+	coreDone := make(chan struct{})
+	go func() {
+		defer close(coreDone)
+		s.xray.Run(runCtx)
+	}()
 
 	log.Printf("VLESS Panel listening on %s", s.cfg.Listen)
 	srv := &http.Server{
 		Addr:              s.cfg.Listen,
-		Handler:           logMiddleware(s.mux),
+		Handler:           logMiddleware(http.NewCrossOriginProtection().Handler(s.mux)),
 		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		IdleTimeout:       60 * time.Second,
 	}
-	return srv.ListenAndServe()
+	shutdownDone := make(chan struct{})
+	shutdownCtx, requestShutdown := context.WithCancel(ctx)
+	defer requestShutdown()
+	go func() {
+		defer close(shutdownDone)
+		<-shutdownCtx.Done()
+		shutdown, stop := context.WithTimeout(context.Background(), 20*time.Second)
+		defer stop()
+		if err := srv.Shutdown(shutdown); err != nil {
+			_ = srv.Close()
+		}
+	}()
+	err = srv.Serve(listener)
+	requestShutdown()
+	<-shutdownDone
+	cancel()
+	<-coreDone
+	if errors.Is(err, http.ErrServerClosed) {
+		return nil
+	}
+	return err
 }
 
 func (s *Server) routes(dist embed.FS) {
@@ -65,11 +115,21 @@ func (s *Server) routes(dist embed.FS) {
 	mux.HandleFunc("POST /api/auth/credentials", s.auth.Require(s.handleCredentials))
 	mux.HandleFunc("GET /api/stats/system", s.auth.Require(s.handleStats))
 
-	// Заглушки под будущие разделы (Standalone)
 	mux.HandleFunc("GET /api/nodes", s.auth.Require(s.handleNodes))
-	mux.HandleFunc("GET /api/inbounds", s.auth.Require(s.handleEmptyList("inbounds")))
-	mux.HandleFunc("GET /api/clients", s.auth.Require(s.handleEmptyList("clients")))
+	mux.HandleFunc("GET /api/inbounds", s.auth.Require(s.handleInbounds))
+	mux.HandleFunc("PUT /api/inbounds", s.auth.Require(s.handleSetInbounds))
+	mux.HandleFunc("POST /api/inbounds/reality", s.auth.Require(s.handleRealityKeys))
+	mux.HandleFunc("GET /api/clients", s.auth.Require(s.handleClients))
+	mux.HandleFunc("POST /api/clients", s.auth.Require(s.handleSaveClient))
+	mux.HandleFunc("PUT /api/clients/{id}", s.auth.Require(s.handleSaveClient))
+	mux.HandleFunc("DELETE /api/clients/{id}", s.auth.Require(s.handleClientAction("delete")))
+	mux.HandleFunc("POST /api/clients/{id}/reset-traffic", s.auth.Require(s.handleClientAction("traffic")))
+	mux.HandleFunc("POST /api/clients/{id}/reset-devices", s.auth.Require(s.handleClientAction("devices")))
+	mux.HandleFunc("GET /sub/{token}", s.handleSubscription)
 	mux.HandleFunc("GET /api/settings", s.auth.Require(s.handleSettings))
+	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
+		httpError(w, http.StatusNotFound, "endpoint not found")
+	})
 
 	mux.Handle("/", spaHandler(dist))
 	s.mux = mux
@@ -85,12 +145,14 @@ func (s *Server) handleStats(w http.ResponseWriter, r *http.Request) {
 // Требует текущий пароль; новая учётная запись сохраняется в config.json,
 // после чего клиенту выдаётся свежая сессия с новым логином.
 func (s *Server) handleCredentials(w http.ResponseWriter, r *http.Request) {
+	s.credentialsMu.Lock()
+	defer s.credentialsMu.Unlock()
 	var req struct {
 		CurrentPassword string  `json:"current_password"`
 		NewUsername     *string `json:"new_username"`
 		NewPassword     *string `json:"new_password"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := readJSON(w, r, &req, 8192); err != nil {
 		httpError(w, http.StatusBadRequest, "invalid json")
 		return
 	}
@@ -116,18 +178,25 @@ func (s *Server) handleCredentials(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusBadRequest, "password too short (min 6)")
 		return
 	}
+	if s.cfg.SecureCookies && newPass == "admin123" {
+		httpError(w, http.StatusBadRequest, "choose a unique administrator password")
+		return
+	}
 	hash, err := bcrypt.GenerateFromPassword([]byte(newPass), bcrypt.DefaultCost)
 	if err != nil {
 		httpError(w, http.StatusInternalServerError, "hash error")
 		return
 	}
 
-	s.cfg.AdminUsername = newUser
-	s.cfg.AdminPasswordHash = string(hash)
-	if err := s.cfg.Save(); err != nil {
+	cfg := *s.cfg
+	cfg.AdminUsername = newUser
+	cfg.AdminPasswordHash = string(hash)
+	if err := cfg.Save(); err != nil {
 		httpError(w, http.StatusInternalServerError, "save config: "+err.Error())
 		return
 	}
+	s.cfg.AdminUsername = cfg.AdminUsername
+	s.cfg.AdminPasswordHash = cfg.AdminPasswordHash
 	s.auth.SetCredentials(newUser, hash)
 
 	// Перевыпускаем сессию с новым логином, чтобы пользователя не разлогинило.
@@ -136,25 +205,19 @@ func (s *Server) handleCredentials(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusInternalServerError, "session error")
 		return
 	}
-	http.SetCookie(w, &http.Cookie{
-		Name:     auth.SessionCookie,
-		Value:    token,
-		Path:     "/",
-		HttpOnly: true,
-		SameSite: http.SameSiteLaxMode,
-		MaxAge:   int((time.Duration(s.cfg.SessionTTLHours) * time.Hour).Seconds()),
-	})
+	s.auth.SetSessionCookie(w, r, token, s.cfg.SessionTTLHours*3600)
 	writeJSON(w, http.StatusOK, map[string]string{"username": newUser})
 }
 
-// handleNodes: пока Standalone — единственная локальная нода.
 func (s *Server) handleNodes(w http.ResponseWriter, r *http.Request) {
 	snap := s.stats.Snapshot()
+	status := s.xray.Status()
 	node := map[string]any{
 		"id":        "local",
 		"name":      snap.Hostname,
 		"type":      "standalone",
-		"status":    "online",
+		"status":    status.State,
+		"error":     status.Error,
 		"host":      "127.0.0.1",
 		"cpu_model": snap.CPUModel,
 		"cpu_cores": snap.CPUCores,
@@ -163,23 +226,14 @@ func (s *Server) handleNodes(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"nodes": []any{node}})
 }
 
-func (s *Server) handleEmptyList(kind string) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]any{kind: []any{}, "note": "Standalone: раздел будет реализован позднее"})
-	}
-}
-
 func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"panel": map[string]any{
-			"name":           "VLESS Panel",
+			"name":           "EZ-X",
 			"listen":         s.cfg.Listen,
-			"admin_username": s.cfg.AdminUsername,
+			"admin_username": s.auth.Username(),
 		},
-		"xray": map[string]any{
-			"installed": false,
-			"version":   "",
-		},
+		"xray": s.xray.Status(),
 	})
 }
 
@@ -243,6 +297,7 @@ func httpError(w http.ResponseWriter, code int, msg string) {
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
 	json.NewEncoder(w).Encode(v)

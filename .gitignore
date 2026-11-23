@@ -9,6 +9,10 @@ backend/web/dist/*
 # конфигурация с секретами
 config.json
 backend/config.json
+panel-state.json
+.panel-state-*
+.panel-config-*
+backend/ez-x
 
 # временные файлы
 cookies.txt

@@ -1,13 +1,12 @@
 import { api, ApiError } from '../api'
 import { i18n } from '../i18n'
-import { icons } from '../icons'
+// import { icons } from '../icons'
 import { esc, $ } from '../util'
 
 export function renderLogin(root: HTMLElement, onOk: () => void): () => void {
   root.innerHTML = `
     <div class="login-wrap">
       <div class="login-card">
-        <div class="login-logo">${icons.nodes(34)}</div>
         <h1>${esc(i18n.t('login.title'))}</h1>
         <p class="muted">${esc(i18n.t('login.subtitle'))}</p>
         <form id="login-form" novalidate>
@@ -25,7 +24,7 @@ export function renderLogin(root: HTMLElement, onOk: () => void): () => void {
           </button>
         </form>
         <div class="lang-switch">
-          <button class="btn ghost small" id="login-lang">${i18n.lang.toUpperCase()}</button>
+          <button class="btn ghost small" style="width: 100%;" id="login-lang">${i18n.lang.toUpperCase()}</button>
         </div>
       </div>
     </div>`

@@ -1,11 +1,13 @@
 package config
 
 import (
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
 
 	"golang.org/x/crypto/bcrypt"
 )
@@ -20,10 +22,15 @@ type Config struct {
 	// AdminPasswordEnv задаётся только через переменную окружения,
 	// в файл конфигурации не пишется.
 	AdminPasswordEnv string `json:"-"`
+	defaultPassword  bool
 
 	SessionSecret        string `json:"session_secret"`
 	SessionTTLHours      int    `json:"session_ttl_hours"`
 	DefaultAdminPassword string `json:"default_admin_password"`
+	PanelDomain          string `json:"panel_domain,omitempty"`
+	XrayBinary           string `json:"xray_binary,omitempty"`
+	StatePath            string `json:"state_path,omitempty"`
+	SecureCookies        bool   `json:"secure_cookies,omitempty"`
 
 	// Path — путь файла, из которого загружена конфигурация (для Save).
 	Path string `json:"-"`
@@ -31,7 +38,7 @@ type Config struct {
 
 func defaults() Config {
 	return Config{
-		Listen:               ":8080",
+		Listen:               "127.0.0.1:8080",
 		AdminUsername:        "admin",
 		SessionTTLHours:      24,
 		DefaultAdminPassword: "admin123",
@@ -66,6 +73,12 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("read %s: %w", path, err)
 	}
 
+	if cfg.SessionSecret == "" && os.Getenv("PLP_SESSION_SECRET") == "" {
+		cfg.SessionSecret = rand.Text()
+		if err := cfg.Save(); err != nil {
+			return nil, fmt.Errorf("save session secret: %w", err)
+		}
+	}
 	if v := os.Getenv("PLP_ADMIN_USERNAME"); v != "" {
 		cfg.AdminUsername = v
 	}
@@ -75,9 +88,18 @@ func Load() (*Config, error) {
 	if v := os.Getenv("PLP_SESSION_SECRET"); v != "" {
 		cfg.SessionSecret = v
 	}
+	if v := os.Getenv("PLP_PANEL_DOMAIN"); v != "" {
+		cfg.PanelDomain = v
+	}
+	if v := os.Getenv("PLP_XRAY_BINARY"); v != "" {
+		cfg.XrayBinary = v
+	}
+	if v := os.Getenv("PLP_STATE"); v != "" {
+		cfg.StatePath = v
+	}
 
 	if cfg.Listen == "" {
-		cfg.Listen = ":8080"
+		cfg.Listen = defaults().Listen
 	}
 	if cfg.SessionTTLHours <= 0 {
 		cfg.SessionTTLHours = 24
@@ -86,6 +108,7 @@ func Load() (*Config, error) {
 	// Пароль по умолчанию: хешируем при первом запуске,
 	// если не задан ни хеш, ни пароль через переменную окружения.
 	if cfg.AdminPasswordEnv == "" && cfg.AdminPasswordHash == "" {
+		cfg.defaultPassword = true
 		h, err := bcrypt.GenerateFromPassword([]byte(cfg.DefaultAdminPassword), bcrypt.DefaultCost)
 		if err != nil {
 			return nil, fmt.Errorf("hash default password: %w", err)
@@ -97,12 +120,16 @@ func Load() (*Config, error) {
 
 // UsesDefaultPassword сообщает, что администратор ещё не задал свой пароль.
 func (c *Config) UsesDefaultPassword() bool {
-	return c.AdminPasswordEnv == "" && c.AdminPasswordHash == ""
+	return c.defaultPassword
 }
 
 // Save сохраняет конфигурацию в файл, без окружения-секретов.
 func (c *Config) Save() error {
-	out, err := json.MarshalIndent(c, "", "  ")
+	persisted := *c
+	if secret := os.Getenv("PLP_SESSION_SECRET"); secret != "" && secret == persisted.SessionSecret {
+		persisted.SessionSecret = ""
+	}
+	out, err := json.MarshalIndent(persisted, "", "  ")
 	if err != nil {
 		return err
 	}
@@ -110,5 +137,17 @@ func (c *Config) Save() error {
 	if path == "" {
 		path = "config.json"
 	}
-	return os.WriteFile(path, out, 0o600)
+	file, err := os.CreateTemp(filepath.Dir(path), ".panel-config-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(file.Name())
+	_, err = file.Write(out)
+	if err == nil {
+		err = file.Sync()
+	}
+	if err := errors.Join(err, file.Close()); err != nil {
+		return err
+	}
+	return os.Rename(file.Name(), path)
 }

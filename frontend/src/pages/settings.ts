@@ -121,7 +121,7 @@ export function renderSettings(container: HTMLElement): void {
       <div><dt>${esc(i18n.t('settings.adminUser'))}</dt><dd>${esc(s.panel.admin_username)}</dd></div>
       <div>
         <dt>${esc(i18n.t('settings.xray'))}</dt>
-        <dd>${icons.nodes(14)} ${s.xray.installed ? esc(s.xray.version) : `<span class="pill err">${esc(i18n.t('settings.notInstalled'))}</span>`}</dd>
+        <dd>${icons.nodes(14)} ${s.xray.installed ? esc(s.xray.version) : ''} <span class="pill ${s.xray.state === 'online' ? 'ok' : 'err'}">${esc(i18n.t('standalone.' + s.xray.state))}</span></dd>
       </div>`
   })()
 }

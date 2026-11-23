@@ -29,6 +29,7 @@ export interface NodeInfo {
   name: string
   type: string
   status: string
+  error?: string
   host: string
   cpu_model?: string
   cpu_cores?: number
@@ -37,12 +38,69 @@ export interface NodeInfo {
 
 export interface PanelSettings {
   panel: { name: string; listen: string; admin_username: string }
-  xray: { installed: boolean; version: string }
+  xray: CoreStatus
 }
 
 export interface Inbound {
-  id: number
   port: number
   protocol: string
   tag: string
+}
+
+export interface CoreStatus {
+  installed: boolean
+  version: string
+  state: string
+  error?: string
+}
+
+export interface XrayConfiguration {
+  domain: string
+  config: XrayConfig
+  profiles: Record<string, { sni: string; fingerprint: string }>
+}
+
+export interface XrayConfig {
+  inbounds: XrayInbound[]
+  [key: string]: unknown
+}
+
+export interface XrayInbound extends Inbound {
+  listen?: string
+  settings?: { decryption?: string; [key: string]: unknown }
+  streamSettings?: {
+    network?: string
+    security?: string
+    xhttpSettings?: { path?: string; host?: string; mode?: string; [key: string]: unknown }
+    realitySettings?: {
+      target?: string; dest?: string; privateKey?: string; shortIds?: string[]; serverNames?: string[]
+      [key: string]: unknown
+    }
+    [key: string]: unknown
+  }
+  [key: string]: unknown
+}
+
+export interface InboundResponse extends XrayConfiguration {
+  inbounds: Inbound[]
+  core: CoreStatus
+}
+
+export interface ClientInput {
+  name: string
+  traffic_limit: number
+  ip_limit: number
+  hwid_limit: number
+  expires_at: string | null
+  reset_days: number
+  inbounds: string[]
+}
+
+export interface Client extends ClientInput {
+  id: string
+  status: string
+  traffic: number
+  reset_at?: string
+  device_count: number
+  subscription: string
 }

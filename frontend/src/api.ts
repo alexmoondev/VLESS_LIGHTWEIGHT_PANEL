@@ -1,3 +1,5 @@
+import type { Client, ClientInput, Inbound, InboundResponse, XrayConfiguration } from './types'
+
 // Мини-клиент API. Все запросы идут с cookie-сессией (same-origin).
 // При 401 broadcast события, на которое подписан роутер.
 
@@ -56,9 +58,22 @@ export const api = {
 
   nodes: () => request<{ nodes: import('./types').NodeInfo[] }>('/api/nodes'),
 
-  inbounds: () => request<{ inbounds: import('./types').Inbound[] }>('/api/inbounds'),
+  inbounds: () => request<InboundResponse>('/api/inbounds'),
+  inboundSummary: () => request<{ domain: string; inbounds: Inbound[] }>('/api/inbounds?summary'),
+  saveInbounds: (config: XrayConfiguration) => request<InboundResponse>('/api/inbounds', {
+    method: 'PUT', body: JSON.stringify(config),
+  }),
+  realityKeys: () => request<{ private_key: string; short_id: string }>('/api/inbounds/reality', { method: 'POST' }),
 
-  clients: () => request<{ clients: unknown[] }>('/api/clients'),
+  clients: () => request<{ clients: Client[] }>('/api/clients'),
+  saveClient: (client: ClientInput, id?: string) => request<{ clients: Client[] }>(
+    id ? '/api/clients/' + encodeURIComponent(id) : '/api/clients',
+    { method: id ? 'PUT' : 'POST', body: JSON.stringify(client) },
+  ),
+  removeClient: (id: string) => request<{ clients: Client[] }>('/api/clients/' + encodeURIComponent(id), { method: 'DELETE' }),
+  resetClient: (id: string, kind: 'traffic' | 'devices') => request<{ clients: Client[] }>(
+    '/api/clients/' + encodeURIComponent(id) + '/reset-' + kind, { method: 'POST' },
+  ),
 
   settings: () => request<import('./types').PanelSettings>('/api/settings'),
 }

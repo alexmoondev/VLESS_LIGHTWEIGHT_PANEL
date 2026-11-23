@@ -100,7 +100,8 @@ code {
   font-weight: 600;
 }
 .btn.primary:hover {
-  background: #3d7bf2;
+  background: #da6200;
+  border-color: #b15000
 }
 .btn.ghost {
   background: transparent;
@@ -149,6 +150,115 @@ select:focus {
   margin-bottom: 5px;
 }
 
+/* Standalone */
+[hidden] {
+  display: none !important;
+}
+.standalone-toolbar,
+.standalone-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.standalone-toolbar {
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+.standalone-toolbar .field {
+  margin-bottom: 0;
+  min-width: min(100%, 16rem);
+}
+.standalone-toolbar:last-child {
+  margin-bottom: 0;
+}
+.standalone-card {
+  max-width: 70rem;
+}
+.standalone-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: 10px 14px;
+  min-width: 0;
+}
+fieldset.standalone-fields,
+.standalone-bindings {
+  margin: 0 0 16px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+}
+.standalone-fields legend,
+.standalone-bindings legend {
+  padding: 0 6px;
+  font-weight: 600;
+}
+.standalone-fields .field {
+  margin-bottom: 4px;
+}
+.standalone-error {
+  color: var(--danger);
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+.xray-json {
+  display: block;
+  width: 100%;
+  height: clamp(20rem, 58vh, 44rem);
+  margin-bottom: 16px;
+  border: 1px solid var(--border);
+  font: 0.9rem/1.5 ui-monospace, Consolas, monospace;
+}
+textarea.xray-json {
+  padding: 12px;
+  background: var(--bg-soft);
+  color: var(--text);
+}
+.standalone-table {
+  overflow-x: auto;
+  padding: 0 !important;
+}
+.standalone-table table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+.standalone-table th,
+.standalone-table td {
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+.standalone-table th {
+  color: var(--muted);
+}
+.standalone-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+.standalone-table td code {
+  overflow-wrap: anywhere;
+}
+.standalone-dialog {
+  width: min(42rem, calc(100% - 24px));
+  max-height: calc(100% - 24px);
+  color: var(--text);
+}
+.standalone-dialog::backdrop {
+  background: rgb(0 0 0 / 65%);
+}
+.standalone-dialog h2 {
+  margin-bottom: 16px;
+}
+.standalone-bindings label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.standalone-bindings input {
+  width: auto;
+  accent-color: var(--accent);
+}
+
 /* ---------- Контейнер логина ---------- */
 
 .login-root {
@@ -184,7 +294,7 @@ select:focus {
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: 5%;
+  border-radius: 20%;
   color: #fff;
   background: var(--grad);
   box-shadow: 0 8px 24px rgba(255, 125, 46, 0.35);
@@ -252,7 +362,7 @@ select:focus {
   width: 36px;
   height: 36px;
   color: #fff;
-  border-radius: 0;
+  border-radius: 20%;
   background: var(--grad);
   flex-shrink: 0;
 }

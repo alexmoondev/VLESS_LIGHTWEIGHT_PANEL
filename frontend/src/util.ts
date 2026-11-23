@@ -8,10 +8,10 @@ export function esc(s: string): string {
     .replaceAll("'", '&#39;')
 }
 
-export function $(sel: string, root: ParentNode = document): HTMLElement {
-  const el = root.querySelector(sel)
+export function $<T extends HTMLElement = HTMLElement>(sel: string, root: ParentNode = document): T {
+  const el = root.querySelector<T>(sel)
   if (!el) throw new Error(`element not found: ${sel}`)
-  return el as HTMLElement
+  return el
 }
 
 export function fmtBytes(n: number, digits = 1): string {

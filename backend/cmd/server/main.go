@@ -1,9 +1,11 @@
 package main
 
 import (
-	"crypto/rand"
-	"encoding/hex"
+	"context"
 	"log"
+	"os"
+	"os/signal"
+	"syscall"
 
 	"vlesspanel/backend/internal/config"
 	"vlesspanel/backend/internal/server"
@@ -16,20 +18,17 @@ func main() {
 		log.Fatalf("config: %v", err)
 	}
 
-	if cfg.SessionSecret == "" {
-		// Секрет не задан — генерируем на время работы процесса.
-		b := make([]byte, 32)
-		if _, err := rand.Read(b); err == nil {
-			cfg.SessionSecret = hex.EncodeToString(b)
-		}
-		log.Println("WARNING: session_secret не задан в config.json — сессии будут сбрасываться при перезапуске")
-	}
 	if cfg.UsesDefaultPassword() {
-		log.Printf("WARNING: используется пароль администратора по умолчанию (%s). Задайте admin_password_hash или PLP_ADMIN_PASSWORD", cfg.DefaultAdminPassword)
+		log.Print("WARNING: используется пароль администратора по умолчанию. Задайте PLP_ADMIN_PASSWORD")
 	}
 
-	srv := server.New(cfg, web.Dist)
-	if err := srv.Run(); err != nil {
+	srv, err := server.New(cfg, web.Dist)
+	if err != nil {
+		log.Fatal(err)
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := srv.Run(ctx); err != nil {
 		log.Fatal(err)
 	}
 }

@@ -1,8 +1,11 @@
 {
-  "listen": ":8080",
+  "listen": "127.0.0.1:8080",
   "admin_username": "admin",
   "admin_password_hash": "",
   "session_secret": "",
   "session_ttl_hours": 24,
+  "panel_domain": "",
+  "xray_binary": "xray",
+  "secure_cookies": false,
   "default_admin_password": "admin123"
 }

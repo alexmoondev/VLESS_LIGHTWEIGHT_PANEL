@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"sync"
 	"time"
 
 	"context"
@@ -27,25 +28,30 @@ type tokenPayload struct {
 // Manager управляет аутентификацией администратора и подписанными сессиями
 // (HMAC-SHA256 cookie, stateless).
 type Manager struct {
+	mu           sync.RWMutex
 	username     string
 	passwordHash []byte
 	envPassword  string
 	secret       []byte
 	ttl          time.Duration
+	secure       bool
 }
 
-func NewManager(username, passwordHash, envPassword, secret string, ttl time.Duration) *Manager {
+func NewManager(username, passwordHash, envPassword, secret string, ttl time.Duration, secure bool) *Manager {
 	return &Manager{
 		username:     username,
 		passwordHash: []byte(passwordHash),
 		envPassword:  envPassword,
 		secret:       []byte(secret),
 		ttl:          ttl,
+		secure:       secure,
 	}
 }
 
 // VerifyPassword проверяет текущий пароль администратора (для смены учётных данных).
 func (m *Manager) VerifyPassword(pass string) bool {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
 	if len(m.passwordHash) > 0 {
 		return bcrypt.CompareHashAndPassword(m.passwordHash, []byte(pass)) == nil
 	}
@@ -53,17 +59,25 @@ func (m *Manager) VerifyPassword(pass string) bool {
 }
 
 // Username возвращает текущий логин администратора.
-func (m *Manager) Username() string { return m.username }
+func (m *Manager) Username() string {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.username
+}
 
 // SetCredentials обновляет учётные данные в памяти (вызывается после
 // успешной смены логина/пароля; сам вызов подтверждает знание текущего пароля).
 func (m *Manager) SetCredentials(username string, passwordHash []byte) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	m.username = username
 	m.passwordHash = passwordHash
 }
 
 // Login проверяет учётные данные и возвращает подписанный токен сессии.
 func (m *Manager) Login(user, pass string) (string, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
 	userOK := subtle.ConstantTimeCompare([]byte(user), []byte(m.username)) == 1
 	if !userOK {
 		return "", ErrInvalidCredentials
@@ -78,30 +92,45 @@ func (m *Manager) Login(user, pass string) (string, error) {
 	if !passOK {
 		return "", ErrInvalidCredentials
 	}
-	return m.Sign(user)
+	return m.sign(user)
 }
 
 // Sign выдаёт подписанный токен сессии для указанного пользователя.
 func (m *Manager) Sign(user string) (string, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.sign(user)
+}
+
+func (m *Manager) sign(user string) (string, error) {
 	payload, err := json.Marshal(tokenPayload{User: user, Exp: time.Now().Add(m.ttl).Unix()})
 	if err != nil {
 		return "", err
 	}
 	b64 := base64.RawURLEncoding.EncodeToString(payload)
+	return b64 + "." + m.signature(b64), nil
+}
+
+func (m *Manager) signature(payload string) string {
 	mac := hmac.New(sha256.New, m.secret)
-	mac.Write([]byte(b64))
-	return b64 + "." + base64.RawURLEncoding.EncodeToString(mac.Sum(nil)), nil
+	mac.Write(m.passwordHash)
+	if len(m.passwordHash) == 0 {
+		mac.Write([]byte(m.envPassword))
+	}
+	mac.Write([]byte{0})
+	mac.Write([]byte(payload))
+	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
 }
 
 // Verify проверяет подпись и срок действия токена, возвращает имя пользователя.
 func (m *Manager) Verify(token string) (string, bool) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
 	b64, sig, ok := splitToken(token)
 	if !ok {
 		return "", false
 	}
-	mac := hmac.New(sha256.New, m.secret)
-	mac.Write([]byte(b64))
-	want := base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+	want := m.signature(b64)
 	if !hmac.Equal([]byte(sig), []byte(want)) {
 		return "", false
 	}
@@ -110,7 +139,7 @@ func (m *Manager) Verify(token string) (string, bool) {
 		return "", false
 	}
 	var p tokenPayload
-	if err := json.Unmarshal(raw, &p); err != nil || p.Exp < time.Now().Unix() {
+	if err := json.Unmarshal(raw, &p); err != nil || p.Exp < time.Now().Unix() || p.User != m.username {
 		return "", false
 	}
 	return p.User, true
@@ -156,6 +185,7 @@ func unauthorized(w http.ResponseWriter) {
 }
 
 func (m *Manager) HandleLogin(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 8192)
 	var req struct {
 		Username string `json:"username"`
 		Password string `json:"password"`
@@ -169,25 +199,24 @@ func (m *Manager) HandleLogin(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusUnauthorized, "invalid credentials")
 		return
 	}
+	m.SetSessionCookie(w, r, token, int(m.ttl.Seconds()))
+	writeJSON(w, http.StatusOK, map[string]string{"username": req.Username})
+}
+
+func (m *Manager) SetSessionCookie(w http.ResponseWriter, r *http.Request, token string, maxAge int) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     SessionCookie,
 		Value:    token,
 		Path:     "/",
 		HttpOnly: true,
+		Secure:   m.secure || r.TLS != nil,
 		SameSite: http.SameSiteLaxMode,
-		MaxAge:   int(m.ttl.Seconds()),
+		MaxAge:   maxAge,
 	})
-	writeJSON(w, http.StatusOK, map[string]string{"username": m.username})
 }
 
 func (m *Manager) HandleLogout(w http.ResponseWriter, r *http.Request) {
-	http.SetCookie(w, &http.Cookie{
-		Name:     SessionCookie,
-		Value:    "",
-		Path:     "/",
-		HttpOnly: true,
-		MaxAge:   -1,
-	})
+	m.SetSessionCookie(w, r, "", -1)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 

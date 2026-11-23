@@ -1,6 +1,245 @@
+import { api } from '../api'
 import { i18n } from '../i18n'
-import { renderStub } from './stub'
+import type { Client, ClientInput, Inbound } from '../types'
+import { $, esc, fmtBytes } from '../util'
 
-export function renderClients(container: HTMLElement): void {
-  renderStub(container, 'clients.title', i18n.t('clients.desc'))
+const tr = (key: string) => esc(i18n.t('standalone.' + key))
+const GiB = 1024 ** 3
+
+export function renderClients(container: HTMLElement): () => void {
+  container.innerHTML = `
+    <header class="page-header standalone-toolbar">
+      <h1>${esc(i18n.t('clients.title'))}</h1>
+      <button type="button" class="btn primary" data-add disabled>${tr('addClient')}</button>
+    </header>
+    <p class="muted" data-message role="status">${esc(i18n.t('common.loading'))}</p>
+    <div data-clients></div>
+    <dialog class="card standalone-dialog"></dialog>`
+  const list = $('[data-clients]', container)
+  const message = $('[data-message]', container)
+  const add = $<HTMLButtonElement>('[data-add]', container)
+  const dialog = $<HTMLDialogElement>('dialog', container)
+  let clients: Client[] = []
+  let inbounds: Inbound[] = []
+  let domain = ''
+  let disposed = false
+  let busy = false
+  let ready = false
+  let timer: number | undefined
+
+  const initialize = async () => {
+    try {
+      const [data, config] = await Promise.all([api.clients(), api.inboundSummary()])
+      if (disposed) return
+      inbounds = config.inbounds.filter((inbound) => inbound.protocol === 'vless')
+      domain = config.domain
+      ready = domain !== '' && inbounds.length > 0
+      clients = data.clients
+      showMessage(domain === '' ? i18n.t('standalone.unconfigured')
+        : inbounds.length === 0 ? i18n.t('standalone.noInbounds') : '')
+      renderList()
+      timer = window.setInterval(refresh, 10000)
+    } catch (error) {
+      showMessage((error as Error).message, true)
+    }
+  }
+
+  const refresh = async () => {
+    if (disposed || busy || dialog.open || document.hidden || list.contains(document.activeElement)) return
+    try {
+      const data = await api.clients()
+      if (disposed || dialog.open || busy || list.contains(document.activeElement)) return
+      if (JSON.stringify(data.clients) !== JSON.stringify(clients)) {
+        clients = data.clients
+        renderList()
+      }
+    } catch {
+      // Existing values remain visible while the next refresh is pending.
+    }
+  }
+
+  function showMessage(text: string, failed = false, node = message): void {
+    node.textContent = text
+    node.hidden = text === ''
+    node.className = failed ? 'standalone-error' : 'muted'
+  }
+
+  function renderList(): void {
+    add.disabled = !ready || busy
+    list.innerHTML = clients.length ? `
+      <div class="card standalone-table">
+        <table>
+          <thead><tr>
+            <th scope="col">${tr('name')}</th><th scope="col">${tr('traffic')}</th>
+            <th scope="col">${tr('ipLimit')}</th><th scope="col">${tr('hwidLimit')}</th><th scope="col">${tr('expires')}</th>
+            <th scope="col">${tr('bindings')}</th><th scope="col">${tr('subscription')}</th>
+          </tr></thead>
+          <tbody>${clients.map(renderClient).join('')}</tbody>
+        </table>
+      </div>` : ready ? `<p class="muted">${tr('noClients')}</p>` : ''
+  }
+
+  function renderClient(client: Client): string {
+    return `
+      <tr data-id="${esc(client.id)}">
+        <td><strong>${esc(client.name)}</strong><div><span class="pill ${client.status === 'active' ? 'ok' : 'err'}">${tr(client.status)}</span></div></td>
+        <td>${esc(fmtBytes(client.traffic))} / ${client.traffic_limit ? esc(fmtBytes(client.traffic_limit)) : '∞'}
+          ${client.reset_at ? `<div class="muted small">${tr('resetAt')} ${dateLabel(client.reset_at)}</div>` : ''}
+        </td>
+        <td>${client.ip_limit || '∞'}</td>
+        <td>${client.hwid_limit ? client.device_count + ' / ' + client.hwid_limit : '∞'}</td>
+        <td>${dateLabel(client.expires_at)}</td>
+        <td>${client.inbounds.map((tag) => `<code>${esc(tag)}</code>`).join('<br>')}</td>
+        <td><div class="standalone-actions">
+          <button class="btn small" type="button" data-action="copy">${tr('copy')}</button>
+          <button class="btn ghost small" type="button" data-action="edit">${tr('edit')}</button>
+        </div></td>
+      </tr>`
+  }
+
+  function dateLabel(value: string | null): string {
+    return value ? esc(new Date(value).toLocaleString(i18n.lang, { dateStyle: 'short', timeStyle: 'short' })) : '—'
+  }
+
+  function openClient(client?: Client): void {
+    dialog.innerHTML = `
+      <form>
+        <h2>${tr(client ? 'editClient' : 'addClient')}</h2>
+        <div class="standalone-fields">
+          <label class="field"><span>${tr('name')}</span><input name="name" required maxlength="128" autofocus value="${esc(client?.name ?? '')}"></label>
+          <label class="field"><span>${tr('expires')}</span><input name="expires" type="datetime-local" value="${localDate(client?.expires_at)}"></label>
+          ${numberField('trafficLimit', client ? client.traffic_limit / GiB : 0, 'any')}
+          ${numberField('ipLimit', client?.ip_limit ?? 0)}
+          ${numberField('hwidLimit', client?.hwid_limit ?? 0, '1', '1000')}
+          ${numberField('resetDays', client?.reset_days ?? 0, '1', '3650')}
+        </div>
+        <p class="muted small">${tr('limitsHint')}</p>
+        <fieldset class="standalone-bindings"><legend>${tr('bindings')}</legend>
+          ${inbounds.map((inbound) => `<label>
+            <input type="checkbox" name="inbounds" value="${esc(inbound.tag)}"
+              ${(client ? client.inbounds.includes(inbound.tag) : inbounds.length === 1) ? 'checked' : ''}>
+            <span>${esc(inbound.tag)} · ${inbound.port}</span>
+          </label>`).join('')}
+        </fieldset>
+        <div class="standalone-toolbar">
+          <div class="standalone-actions">
+            <button class="btn primary" type="submit">${tr('save')}</button>
+            <button class="btn ghost" type="button" data-dialog="close">${tr('cancel')}</button>
+          </div>
+          <p data-dialog-message role="status" hidden></p>
+        </div>
+        ${client ? `<div class="standalone-actions">
+          <button class="btn ghost" type="button" data-dialog="traffic">${tr('resetTraffic')}</button>
+          ${client.hwid_limit > 0 ? `<button class="btn ghost" type="button" data-dialog="devices">${tr('resetDevices')}</button>` : ''}
+          <button class="btn ghost standalone-error" type="button" data-dialog="delete">${tr('delete')}</button>
+        </div>` : ''}
+      </form>`
+    const form = $<HTMLFormElement>('form', dialog)
+    const status = $('[data-dialog-message]', dialog)
+    form.addEventListener('submit', (event) => {
+      event.preventDefault()
+      const data = new FormData(form)
+      const expires = String(data.get('expires') ?? '')
+      const limit = Math.round(Number(data.get('trafficLimit')) * GiB)
+      if (!Number.isSafeInteger(limit)) {
+        const input = $<HTMLInputElement>('[name=trafficLimit]', form)
+        input.setCustomValidity(i18n.t('standalone.trafficLimit'))
+        input.reportValidity()
+        return
+      }
+      const input: ClientInput = {
+        name: String(data.get('name') ?? ''),
+        expires_at: expires ? new Date(expires).toISOString() : null,
+        traffic_limit: limit,
+        ip_limit: Number(data.get('ipLimit')),
+        hwid_limit: Number(data.get('hwidLimit')),
+        reset_days: Number(data.get('resetDays')),
+        inbounds: data.getAll('inbounds').map(String),
+      }
+      void update(() => api.saveClient(input, client?.id), 'saved', status)
+    })
+    const trafficLimit = $<HTMLInputElement>('[name=trafficLimit]', form)
+    trafficLimit.addEventListener('input', () => trafficLimit.setCustomValidity(''))
+    for (const button of dialog.querySelectorAll<HTMLButtonElement>('[data-dialog]')) {
+      button.addEventListener('click', () => {
+        const action = button.dataset.dialog
+        if (action === 'close') dialog.close()
+        if (action === 'delete' && client && confirm(i18n.t('standalone.confirmDelete'))) {
+          void update(() => api.removeClient(client.id), 'deleted', status)
+        }
+        if ((action === 'traffic' || action === 'devices') && client
+          && confirm(i18n.t(action === 'traffic' ? 'standalone.confirmTraffic' : 'standalone.confirmDevices'))) {
+          void update(() => api.resetClient(client.id, action), 'saved', status)
+        }
+      })
+    }
+    dialog.showModal()
+  }
+
+  async function update(
+    operation: () => Promise<{ clients: Client[] }>, result: string, status: HTMLElement,
+  ): Promise<void> {
+    if (busy) return
+    busy = true
+    add.disabled = true
+    const buttons = Array.from(dialog.querySelectorAll<HTMLButtonElement>('button'))
+    buttons.forEach((button) => { button.disabled = true })
+    try {
+      clients = (await operation()).clients
+      if (disposed) return
+      dialog.close()
+      showMessage(i18n.t('standalone.' + result))
+    } catch (error) {
+      showMessage((error as Error).message, true, status)
+    } finally {
+      busy = false
+      buttons.forEach((button) => { button.disabled = false })
+      if (!disposed) renderList()
+    }
+  }
+
+  async function copySubscription(client: Client): Promise<void> {
+    const link = new URL(client.subscription, domain ? 'https://' + domain : location.origin).href
+    try {
+      await navigator.clipboard.writeText(link)
+      showMessage(i18n.t('standalone.copied'))
+    } catch {
+      dialog.innerHTML = `<form method="dialog">
+        <label class="field"><span>${tr('copyManual')}</span><input readonly value="${esc(link)}"></label>
+        <button class="btn" type="submit">${tr('cancel')}</button>
+      </form>`
+      dialog.showModal()
+      $<HTMLInputElement>('input', dialog).select()
+    }
+  }
+
+  add.addEventListener('click', () => openClient())
+  dialog.addEventListener('cancel', (event) => { if (busy) event.preventDefault() })
+  list.addEventListener('click', (event) => {
+    if (!(event.target instanceof HTMLElement) || busy) return
+    const button = event.target.closest<HTMLButtonElement>('[data-action]')
+    const id = button?.closest<HTMLTableRowElement>('tr')?.dataset.id
+    const client = clients.find((item) => item.id === id)
+    if (!client) return
+    if (button?.dataset.action === 'edit') openClient(client)
+    if (button?.dataset.action === 'copy') void copySubscription(client)
+  })
+  void initialize()
+
+  return () => {
+    disposed = true
+    window.clearInterval(timer)
+  }
+}
+
+function numberField(name: string, value: number, step = '1', max = '2147483647'): string {
+  return `<label class="field"><span>${tr(name)}</span>
+    <input name="${name}" type="number" min="0" max="${max}" step="${step}" value="${value}" required>
+  </label>`
+}
+
+function localDate(value?: string | null): string {
+  if (!value) return ''
+  const date = new Date(value)
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
 }

@@ -15,8 +15,7 @@ export function renderNodes(container: HTMLElement): void {
     <div class="banner info">${icons.nodes(18)}<span>${esc(i18n.t('nodes.banner'))}</span></div>
     <div id="nodes-list" class="card-list">
       <div class="muted pad">${esc(i18n.t('common.loading'))}</div>
-    </div>
-    <div class="banner soon">${icons.settings(18)}<span>${esc(i18n.t('nodes.comingSoon'))}</span></div>`
+    </div>`
 
   void (async () => {
     try {
@@ -37,7 +36,7 @@ function renderNode(node: NodeInfo): string {
           <strong>${esc(node.name)}</strong>
           <div class="muted small">${esc(node.host)}</div>
         </div>
-        <span class="pill ${node.status === 'online' ? 'ok' : 'err'}">${icons.download(12)} ${esc(node.status === 'online' ? i18n.t('nodes.statusOnline') : node.status)}</span>
+        <span class="pill ${node.status === 'online' ? 'ok' : 'err'}">${esc(i18n.t('standalone.' + node.status))}</span>
       </div>
       <dl class="kv">
         <div><dt>${esc(i18n.t('nodes.type'))}</dt><dd><span class="pill accent">${esc(node.type)}</span></dd></div>
@@ -45,5 +44,6 @@ function renderNode(node: NodeInfo): string {
         ${node.cpu_cores ? `<div><dt>${esc(i18n.t('dash.cores'))}</dt><dd>${node.cpu_cores}</dd></div>` : ''}
         ${node.os ? `<div><dt>${esc(i18n.t('nodes.os'))}</dt><dd>${esc(node.os)}</dd></div>` : ''}
       </dl>
+      ${node.error ? `<p class="standalone-error">${esc(node.error)}</p>` : ''}
     </div>`
 }
