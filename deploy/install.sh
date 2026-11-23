@@ -13,9 +13,10 @@ case $mode in
         printf 'Установка и обновление EZ-X на Debian/Ubuntu с systemd:\n'
         printf '  sudo --preserve-env=SSH_CONNECTION bash deploy/install.sh\n'
         printf '  sudo bash deploy/install.sh --update\n'
+        printf '  sudo bash deploy/install.sh --sync-certificates\n'
         exit 0
         ;;
-    install|--update) ;;
+    install|--update|--sync-certificates) ;;
     *) die 'Используйте --help.' ;;
 esac
 [[ $EUID == 0 && $(uname -s) == Linux && -d /run/systemd/system ]] ||
@@ -55,10 +56,13 @@ exec 9>/run/lock/ez-x-install.lock
 flock -n 9 || die 'Установка, обновление или удаление EZ-X уже выполняется.'
 pending=$install_dir/install-domain
 pending_password=$install_dir/install-password
-if [[ $mode == --update ]]; then
+if [[ $mode != install ]]; then
     [[ -f $install_dir/installed && -f $install_dir/panel.env &&
         -f $state_dir/config.json && -f $state_dir/panel-state.json ]] ||
-        die 'Для обновления нужны данные установки EZ-X, созданные deploy/install.sh.'
+        die 'Нужны данные установки EZ-X, созданные deploy/install.sh.'
+    if [[ $mode == --sync-certificates && ! -f $panel_unit ]]; then
+        die 'Сначала восстановите службу командой deploy/install.sh --update.'
+    fi
 elif [[ -f $install_dir/installed ]]; then
     rm -f -- "$pending_password"
     printf 'Для https://%s сохранена установка EZ-X. Используйте --update.\n' "$(<"$install_dir/installed")"
@@ -172,11 +176,44 @@ install_atomic() {
     fi
 }
 
+managed_tls_dir=/etc/ez-x-tls
+renewal_hook=/etc/letsencrypt/renewal-hooks/deploy/ez-x-nginx
+
+provision_certificates() {
+    local lineage=$1
+    log 'Подготовка сертификатов для службы EZ-X'
+    bash "$source_dir/deploy/certbot-deploy.sh" --copy-only "$lineage"
+    install -d -m 0755 "$(dirname "$renewal_hook")"
+    install_atomic "$source_dir/deploy/certbot-deploy.sh" "$renewal_hook" 0755
+}
+
+migrate_certificate_paths() {
+    local domain=$1 lineage=$2 state=$state_dir/panel-state.json staged
+    if ! jq -e --arg domain "$domain" --arg cert "$lineage/fullchain.pem" --arg key "$lineage/privkey.pem" '
+        (.domain == $domain or (.domain // "") == "") and
+        (((.certificate_path // "") == "" and (.private_key_path // "") == "") or
+            (.certificate_path == $cert and .private_key_path == $key))
+    ' "$state" >/dev/null; then
+        return
+    fi
+    staged=$(mktemp -- "$state_dir/.cert-state.XXXXXXXX")
+    if ! jq --arg cert "$managed_tls_dir/fullchain.pem" --arg key "$managed_tls_dir/privkey.pem" \
+        '.certificate_path = $cert | .private_key_path = $key' "$state" >"$staged" ||
+        ! chown --reference="$state" "$staged" || ! chmod --reference="$state" "$staged" ||
+        ! mv -T -- "$staged" "$state"; then
+        rm -f -- "$staged"
+        return 1
+    fi
+}
+
 rollback_update() {
     log 'Откат обновления панели'
+    if $update_state_changed; then
+        if [[ -f $panel_unit ]]; then systemctl stop ez-x || return 1; fi
+        cp -a -- "$work/backup/config.json" "$work/backup/panel-state.json" "$state_dir/" || return 1
+    fi
     if $update_files_changed; then
         if [[ -f $panel_unit ]]; then
-            systemctl stop ez-x || return 1
             if systemctl is-enabled --quiet ez-x; then systemctl disable ez-x || return 1; fi
         fi
         if [[ -f $work/backup/ez-x ]]; then
@@ -189,7 +226,6 @@ rollback_update() {
         else
             rm -f -- "$panel_unit" || return 1
         fi
-        cp -a -- "$work/backup/config.json" "$work/backup/panel-state.json" "$state_dir/" || return 1
         systemctl daemon-reload || return 1
     fi
     if $update_was_enabled; then systemctl enable ez-x || return 1; fi
@@ -197,7 +233,7 @@ rollback_update() {
 }
 
 update_panel() {
-    local listen domain scheme=http check_public=false
+    local listen domain lineage scheme=http check_public=false managed_tls=false
     local -a local_tls=()
     listen=$(jq -er '.listen | strings | select(length > 0)' "$state_dir/config.json")
     case $listen in
@@ -205,13 +241,22 @@ update_panel() {
         '[::]:'*) listen="[::1]:${listen##*:}" ;;
     esac
     domain=$(<"$install_dir/installed")
+    lineage=/etc/letsencrypt/live/$domain
     if jq -e '.direct_https == true' "$state_dir/panel-state.json" >/dev/null; then
         scheme=https
         # This is a direct probe of the configured local listener, without DNS/SNI.
         local_tls=(--insecure)
     fi
-    log 'Сборка новой версии EZ-X'
-    build_panel
+    if [[ $mode == --update ]]; then
+        log 'Сборка новой версии EZ-X'
+        build_panel
+    fi
+    if [[ -s $lineage/fullchain.pem && -s $lineage/privkey.pem ]]; then
+        provision_certificates "$lineage"
+        managed_tls=true
+    elif [[ $mode == --sync-certificates ]]; then
+        die "Не найден сертификат Certbot в $lineage."
+    fi
 
     local -a public_check=(--noproxy '*' --max-time 3 --resolve "$domain:443:127.0.0.1"
         "https://$domain/api/health")
@@ -225,18 +270,29 @@ update_panel() {
     update_was_active=false
     update_was_enabled=false
     update_files_changed=false
+    update_state_changed=false
     if systemctl is-enabled --quiet ez-x; then update_was_enabled=true; fi
     if systemctl is-active --quiet ez-x; then update_was_active=true; fi
     update_pending=true
     if [[ -f $panel_unit ]] || $update_was_active; then systemctl stop ez-x; fi
     cp -a -- "$state_dir/config.json" "$state_dir/panel-state.json" "$work/backup/"
 
-    update_files_changed=true
-    install_atomic "$work/ez-x" "$panel_binary" 0755
-    install_atomic "$source_dir/deploy/ez-x.service" "$panel_unit" 0644
-    systemctl daemon-reload
-    systemctl enable --now ez-x
-    log 'Проверка новой версии'
+    update_state_changed=true
+    if $managed_tls; then migrate_certificate_paths "$domain" "$lineage"; fi
+    if [[ $mode == --update ]]; then
+        update_files_changed=true
+        install_atomic "$work/ez-x" "$panel_binary" 0755
+        install_atomic "$source_dir/deploy/ez-x.service" "$panel_unit" 0644
+        systemctl daemon-reload
+        systemctl enable --now ez-x
+    elif $update_was_active; then
+        systemctl start ez-x
+    else
+        update_pending=false
+        printf 'Сертификаты подготовлены в %s. Служба EZ-X остановлена.\n' "$managed_tls_dir"
+        return
+    fi
+    log 'Проверка работы панели'
     local attempt
     for ((attempt = 0; attempt < 20; attempt++)); do
         if systemctl is-active --quiet ez-x &&
@@ -245,15 +301,19 @@ update_panel() {
             { ! $check_public || request "${public_check[@]}" 2>/dev/null |
                 jq -e '.status == "ok"' >/dev/null; }; then
             update_pending=false
-            printf 'EZ-X обновлён. Панель доступна по адресу https://%s/panel/\n' "$domain"
+            if [[ $mode == --update ]]; then
+                printf 'EZ-X обновлён. Панель доступна по адресу https://%s/panel/\n' "$domain"
+            else
+                printf 'Сертификаты готовы: %s/fullchain.pem и %s/privkey.pem\n' "$managed_tls_dir" "$managed_tls_dir"
+            fi
             return
         fi
         sleep 1
     done
-    die 'Новая версия не прошла проверку. Подробности доступны в journalctl -u ez-x.'
+    die 'Панель не прошла проверку. Подробности доступны в journalctl -u ez-x.'
 }
 
-if [[ $mode == --update ]]; then
+if [[ $mode != install ]]; then
     update_panel
     exit 0
 fi
@@ -447,18 +507,6 @@ EOF
 install -m 0644 "$work/nginx.conf" "$site"
 nginx -t
 systemctl reload nginx
-install -d -m 0755 /etc/letsencrypt/renewal-hooks/deploy
-cat >"$work/reload-nginx" <<EOF
-#!/bin/sh
-set -eu
-[ "\${RENEWED_LINEAGE:-}" = "$cert_dir" ] || exit 0
-install -o root -g ez-x -m 0640 "$cert_dir/fullchain.pem" /etc/ez-x-tls/fullchain.pem
-install -o root -g ez-x -m 0640 "$cert_dir/privkey.pem" /etc/ez-x-tls/privkey.pem
-systemctl try-restart ez-x
-nginx -t
-systemctl reload nginx
-EOF
-install -m 0755 "$work/reload-nginx" /etc/letsencrypt/renewal-hooks/deploy/ez-x-nginx
 systemctl enable --now certbot.timer
 
 log 'Настройка TrafficGuard и Fail2ban'
@@ -533,9 +581,7 @@ log 'Запуск EZ-X через systemd'
 if ! id ez-x >/dev/null 2>&1; then
     useradd --system --user-group --no-create-home --shell /usr/sbin/nologin ez-x
 fi
-install -d -o root -g ez-x -m 0750 /etc/ez-x-tls
-install -o root -g ez-x -m 0640 "$cert_dir/fullchain.pem" /etc/ez-x-tls/fullchain.pem
-install -o root -g ez-x -m 0640 "$cert_dir/privkey.pem" /etc/ez-x-tls/privkey.pem
+provision_certificates "$cert_dir"
 install -d -o ez-x -g ez-x -m 0700 "$state_dir"
 install -d -m 0755 "$xray_dir" /etc/systemd/system/ez-x.service.d
 install -m 0755 "$work/xray/xray" "$xray_dir/xray"

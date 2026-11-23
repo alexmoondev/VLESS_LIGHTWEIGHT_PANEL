@@ -1,2 +1,3 @@
 /deploy/install.sh text eol=lf
 /deploy/uninstall.sh text eol=lf
+/deploy/certbot-deploy.sh text eol=lf
