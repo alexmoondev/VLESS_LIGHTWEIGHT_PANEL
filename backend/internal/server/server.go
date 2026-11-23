@@ -3,6 +3,7 @@ package server
 
 import (
 	"context"
+	"crypto/tls"
 	"embed"
 	"encoding/json"
 	"errors"
@@ -30,6 +31,7 @@ type Server struct {
 	mux           *http.ServeMux
 	xray          *standalone.Manager
 	credentialsMu sync.Mutex
+	tlsConfig     *tls.Config
 }
 
 func New(cfg *config.Config, dist embed.FS) (*Server, error) {
@@ -47,8 +49,16 @@ func New(cfg *config.Config, dist embed.FS) (*Server, error) {
 		stats: stats.NewCollector(),
 		xray:  xray,
 	}
-	if cfg.SecureCookies && (cfg.UsesDefaultPassword() || s.auth.VerifyPassword("admin123")) {
-		return nil, errors.New("set a unique administrator password before enabling secure cookies")
+	panel := xray.PanelSettings()
+	if (cfg.SecureCookies || panel.DirectHTTPS) && (cfg.UsesDefaultPassword() || s.auth.VerifyPassword("admin123")) {
+		return nil, errors.New("set a unique administrator password before enabling HTTPS or secure cookies")
+	}
+	if panel.DirectHTTPS {
+		cert, err := loadPanelCertificate(panel)
+		if err != nil {
+			return nil, err
+		}
+		s.tlsConfig = &tls.Config{Certificates: []tls.Certificate{cert}}
 	}
 	s.routes(dist)
 	return s, nil
@@ -76,6 +86,7 @@ func (s *Server) Run(ctx context.Context) error {
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		IdleTimeout:       60 * time.Second,
+		TLSConfig:         s.tlsConfig,
 	}
 	shutdownDone := make(chan struct{})
 	shutdownCtx, requestShutdown := context.WithCancel(ctx)
@@ -89,7 +100,11 @@ func (s *Server) Run(ctx context.Context) error {
 			_ = srv.Close()
 		}
 	}()
-	err = srv.Serve(listener)
+	if s.tlsConfig != nil {
+		err = srv.ServeTLS(listener, "", "")
+	} else {
+		err = srv.Serve(listener)
+	}
 	requestShutdown()
 	<-shutdownDone
 	cancel()
@@ -127,6 +142,7 @@ func (s *Server) routes(dist embed.FS) {
 	mux.HandleFunc("POST /api/clients/{id}/reset-devices", s.auth.Require(s.handleClientAction("devices")))
 	mux.HandleFunc("GET /sub/{token}", s.handleSubscription)
 	mux.HandleFunc("GET /api/settings", s.auth.Require(s.handleSettings))
+	mux.HandleFunc("PUT /api/settings", s.auth.Require(s.handleSetSettings))
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusNotFound, "endpoint not found")
 	})
@@ -178,7 +194,7 @@ func (s *Server) handleCredentials(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusBadRequest, "password too short (min 6)")
 		return
 	}
-	if s.cfg.SecureCookies && newPass == "admin123" {
+	if newPass == "admin123" && (s.cfg.SecureCookies || s.tlsConfig != nil || s.xray.PanelSettings().DirectHTTPS) {
 		httpError(w, http.StatusBadRequest, "choose a unique administrator password")
 		return
 	}
@@ -228,10 +244,16 @@ func (s *Server) handleNodes(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
-		"panel": map[string]any{
-			"name":           "EZ-X",
-			"listen":         s.cfg.Listen,
-			"admin_username": s.auth.Username(),
+		"panel": struct {
+			standalone.PanelSettings
+			Name          string `json:"name"`
+			Listen        string `json:"listen"`
+			AdminUsername string `json:"admin_username"`
+			HTTPSActive   bool   `json:"https_active"`
+		}{
+			PanelSettings: s.xray.PanelSettings(),
+			Name:          "EZ-X", Listen: s.cfg.Listen, AdminUsername: s.auth.Username(),
+			HTTPSActive: s.tlsConfig != nil,
 		},
 		"xray": s.xray.Status(),
 	})

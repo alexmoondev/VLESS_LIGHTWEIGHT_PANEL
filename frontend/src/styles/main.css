@@ -175,6 +175,25 @@ select:focus {
 .standalone-card {
   max-width: 70rem;
 }
+.settings-section {
+  margin-top: 18px;
+}
+.settings-section fieldset {
+  border: 0;
+  margin: 14px 0 0;
+  min-width: 0;
+  padding: 0;
+}
+.settings-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+.settings-checkbox input {
+  width: auto;
+  accent-color: var(--accent);
+}
 .standalone-fields {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));

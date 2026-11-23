@@ -44,9 +44,10 @@ func TestStandaloneXray(t *testing.T) {
 	must(t, err)
 	inbound := inbounds[0]
 	tag := stringValue(inbound["tag"])
-	if cfg.Profiles[tag].SNI != cfg.Domain {
-		t.Fatalf("default SNI: %+v", cfg.Profiles[tag])
+	if cfg.Profiles[tag].SNI != "" {
+		t.Fatalf("panel domain populated SNI: %+v", cfg.Profiles[tag])
 	}
+	cfg.Profiles[tag] = Profile{SNI: "sni.example.com", Fingerprint: "chrome"}
 	listener, err := net.Listen("tcp4", "127.0.0.1:0")
 	must(t, err)
 	port := listener.Addr().(*net.TCPAddr).Port
@@ -72,6 +73,12 @@ func TestStandaloneXray(t *testing.T) {
 	must(t, m.SetConfiguration(cfg))
 	if status := m.Status(); status.State != "online" {
 		t.Fatalf("Xray not online: %+v", status)
+	}
+	core := m.core
+	must(t, m.SetPanelSettings(PanelSettings{Domain: "new-panel.example.com"}))
+	must(t, m.reconcile())
+	if m.core != core || m.Configuration().Profiles[tag].SNI != "sni.example.com" {
+		t.Fatal("changing the panel domain affected the inbound")
 	}
 	webTransport := target.Client().Transport.(*http.Transport).Clone()
 	webTransport.DialContext = (&net.Dialer{}).DialContext
@@ -103,7 +110,7 @@ func TestStandaloneXray(t *testing.T) {
 	}
 	link, err := url.Parse(links[0])
 	must(t, err)
-	if link.Hostname() != cfg.Domain || link.Query().Get("sni") != cfg.Domain || link.Query().Get("fp") != "chrome" {
+	if link.Hostname() != "new-panel.example.com" || link.Query().Get("sni") != "sni.example.com" || link.Query().Get("fp") != "chrome" {
 		t.Fatalf("unexpected subscription parameters: %s", link.RawQuery)
 	}
 	proxy := testProxy(t, binary, port, link)

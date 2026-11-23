@@ -84,14 +84,12 @@ func (c *Collector) collect() {
 	sm, _ := mem.SwapMemory()
 	ios, _ := net.IOCounters(false)
 
-	s := Sample{
-		Time:        time.Now().UnixMilli(),
-		MemUsed:     vm.Used,
-		MemTotal:    vm.Total,
-		MemPercent:  vm.UsedPercent,
-		SwapUsed:    sm.Used,
-		SwapTotal:   sm.Total,
-		SwapPercent: sm.UsedPercent,
+	s := Sample{Time: time.Now().UnixMilli()}
+	if vm != nil {
+		s.MemUsed, s.MemTotal, s.MemPercent = vm.Used, vm.Total, vm.UsedPercent
+	}
+	if sm != nil {
+		s.SwapUsed, s.SwapTotal, s.SwapPercent = sm.Used, sm.Total, sm.UsedPercent
 	}
 	if len(pct) > 0 {
 		s.CPU = pct[0]

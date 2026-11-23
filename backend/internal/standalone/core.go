@@ -88,7 +88,7 @@ func (m *Manager) Status() Status {
 		status.State = "online"
 	case m.lastErr != nil:
 		status.Error = m.lastErr.Error()
-	case m.state.Domain == "":
+	case !m.state.Configuration.ready():
 		status.State = "unconfigured"
 	}
 	return status
@@ -129,7 +129,8 @@ func (m *Manager) reconcile() error {
 		m.stop()
 		return err
 	}
-	if m.state.Domain == "" {
+	if !m.state.Configuration.ready() {
+		m.stop()
 		_ = m.findBinary()
 		return nil
 	}
@@ -166,7 +167,8 @@ func (m *Manager) commit(next state, validate bool) error {
 	if next.Domain == "" && len(next.Clients) > 0 {
 		return errors.New("configure the panel domain before managing clients")
 	}
-	if next.Domain != "" && (validate || m.core != nil) {
+	ready := next.Configuration.ready()
+	if ready && (validate || m.core != nil) {
 		if err := m.findBinary(); err != nil {
 			return err
 		}
@@ -176,15 +178,15 @@ func (m *Manager) commit(next state, validate bool) error {
 	if err != nil {
 		return err
 	}
-	if next.Domain != "" && validate {
+	if ready && validate {
 		if _, err := m.commandInput(8*time.Second, cfg, "run", "-test", "-format", "json", "-config", "stdin:"); err != nil {
 			return fmt.Errorf("Xray configuration rejected: %w", err)
 		}
 	}
-	restart := m.core == nil || !m.core.running() || !bytes.Equal(m.core.config, cfg) || next.Domain == ""
+	restart := m.core == nil || !m.core.running() || !bytes.Equal(m.core.config, cfg) || !ready
 	if restart {
 		m.stop()
-		if next.Domain != "" {
+		if ready {
 			if err := m.start(next); err != nil {
 				m.rollback()
 				return err
@@ -204,7 +206,7 @@ func (m *Manager) commit(next state, validate bool) error {
 
 func (m *Manager) rollback() {
 	m.stop()
-	if m.state.Domain != "" {
+	if m.state.Configuration.ready() {
 		m.lastErr = m.start(m.state)
 	}
 }

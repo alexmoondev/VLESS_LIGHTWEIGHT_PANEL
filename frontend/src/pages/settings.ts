@@ -4,6 +4,8 @@ import { esc, $ } from '../util'
 import { api, ApiError } from '../api'
 import type { PanelSettings } from '../types'
 
+const tr = (key: string) => esc(i18n.t('standalone.' + key))
+
 export function renderSettings(container: HTMLElement): void {
   container.innerHTML = `
     <header class="page-header">
@@ -13,7 +15,6 @@ export function renderSettings(container: HTMLElement): void {
     </header>
 
     <div class="card">
-      <h2>${esc(i18n.t('settings.title'))}</h2>
       <dl class="kv settings-kv" id="settings-kv">
         <div class="muted pad">${esc(i18n.t('common.loading'))}</div>
       </dl>
@@ -24,8 +25,32 @@ export function renderSettings(container: HTMLElement): void {
           <option value="en">English</option>
         </select>
       </div>
-      <p class="muted small">${esc(i18n.t('settings.note'))}</p>
     </div>
+
+    <form class="card settings-section" id="panel-network">
+      <h2>${tr('panelTLS')}</h2>
+      <fieldset disabled>
+        <div class="standalone-fields">
+          <label class="field"><span>${tr('domain')}</span>
+            <input name="domain" placeholder="panel.example.com" required autocomplete="off" spellcheck="false">
+            <small class="muted">${tr('domainHint')}</small>
+          </label>
+          <label class="field"><span>${tr('certificatePath')}</span>
+            <input name="certificate_path" placeholder="/etc/ssl/panel/fullchain.pem" autocomplete="off" spellcheck="false">
+          </label>
+          <label class="field"><span>${tr('privateKeyPath')}</span>
+            <input name="private_key_path" placeholder="/etc/ssl/panel/privkey.pem" autocomplete="off" spellcheck="false">
+          </label>
+        </div>
+        <label class="settings-checkbox">
+          <input name="direct_https" type="checkbox">
+          <span>${tr('directHTTPS')}</span>
+        </label>
+        <p class="muted small">${tr('tlsHint')}</p>
+        <button class="btn primary" type="submit">${tr('save')}</button>
+      </fieldset>
+      <p data-network-message role="status" hidden></p>
+    </form>
 
     <div class="card" style="margin-top: 18px">
       <h2>${esc(i18n.t('settings.account'))}</h2>
@@ -107,21 +132,57 @@ export function renderSettings(container: HTMLElement): void {
     }
   })
 
-  // --- Информация о панели ---
-  void (async () => {
-    let s: PanelSettings
-    try {
-      s = await api.settings()
-    } catch {
-      return
-    }
+  const network = $<HTMLFormElement>('#panel-network', container)
+  const networkFields = $<HTMLFieldSetElement>('fieldset', network)
+  const domain = $<HTMLInputElement>('[name=domain]', network)
+  const cert = $<HTMLInputElement>('[name=certificate_path]', network)
+  const key = $<HTMLInputElement>('[name=private_key_path]', network)
+  const https = $<HTMLInputElement>('[name=direct_https]', network)
+  const networkMessage = $('[data-network-message]', network)
+
+  function showNetworkMessage(message: string, failed = false): void {
+    networkMessage.textContent = message
+    networkMessage.className = failed ? 'standalone-error' : 'muted'
+    networkMessage.hidden = false
+  }
+
+  function showPanel(s: PanelSettings): void {
+    domain.value = s.panel.domain
+    cert.value = s.panel.certificate_path
+    key.value = s.panel.private_key_path
+    https.checked = s.panel.direct_https
     $('#settings-kv', container).innerHTML = `
       <div><dt>${esc(i18n.t('settings.panelName'))}</dt><dd>${esc(s.panel.name)}</dd></div>
-      <div><dt>${esc(i18n.t('settings.listen'))}</dt><dd><code>${esc(s.panel.listen)}</code></dd></div>
+      <div><dt>${esc(i18n.t('settings.listen'))}</dt><dd><code>${s.panel.https_active ? 'HTTPS · ' : ''}${esc(s.panel.listen)}</code></dd></div>
       <div><dt>${esc(i18n.t('settings.adminUser'))}</dt><dd>${esc(s.panel.admin_username)}</dd></div>
       <div>
         <dt>${esc(i18n.t('settings.xray'))}</dt>
         <dd>${icons.nodes(14)} ${s.xray.installed ? esc(s.xray.version) : ''} <span class="pill ${s.xray.state === 'online' ? 'ok' : 'err'}">${esc(i18n.t('standalone.' + s.xray.state))}</span></dd>
       </div>`
-  })()
+  }
+
+  network.addEventListener('submit', async (event) => {
+    event.preventDefault()
+    if (networkFields.disabled) return
+    networkFields.disabled = true
+    networkMessage.hidden = true
+    try {
+      const settings = await api.saveSettings({
+        domain: domain.value,
+        certificate_path: cert.value,
+        private_key_path: key.value,
+        direct_https: https.checked,
+      })
+      showPanel(settings)
+      showNetworkMessage(i18n.t('standalone.saved'))
+    } catch (error) {
+      showNetworkMessage((error as Error).message, true)
+    } finally {
+      networkFields.disabled = false
+    }
+  })
+  void api.settings().then((settings) => {
+    showPanel(settings)
+    networkFields.disabled = false
+  }).catch((error: Error) => showNetworkMessage(error.message, true))
 }

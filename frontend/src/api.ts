@@ -1,4 +1,4 @@
-import type { Client, ClientInput, Inbound, InboundResponse, XrayConfiguration } from './types'
+import type { Client, ClientInput, Inbound, InboundResponse, PanelSettings, PanelSettingsInput, XrayConfiguration } from './types'
 
 // Мини-клиент API. Все запросы идут с cookie-сессией (same-origin).
 // При 401 broadcast события, на которое подписан роутер.
@@ -75,5 +75,8 @@ export const api = {
     '/api/clients/' + encodeURIComponent(id) + '/reset-' + kind, { method: 'POST' },
   ),
 
-  settings: () => request<import('./types').PanelSettings>('/api/settings'),
+  settings: () => request<PanelSettings>('/api/settings'),
+  saveSettings: (settings: PanelSettingsInput) => request<PanelSettings>('/api/settings', {
+    method: 'PUT', body: JSON.stringify(settings),
+  }),
 }

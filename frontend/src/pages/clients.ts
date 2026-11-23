@@ -35,7 +35,7 @@ export function renderClients(container: HTMLElement): () => void {
       domain = config.domain
       ready = domain !== '' && inbounds.length > 0
       clients = data.clients
-      showMessage(domain === '' ? i18n.t('standalone.unconfigured')
+      showMessage(domain === '' ? i18n.t('standalone.domainHint')
         : inbounds.length === 0 ? i18n.t('standalone.noInbounds') : '')
       renderList()
       timer = window.setInterval(refresh, 10000)
@@ -199,7 +199,9 @@ export function renderClients(container: HTMLElement): () => void {
   }
 
   async function copySubscription(client: Client): Promise<void> {
-    const link = new URL(client.subscription, domain ? 'https://' + domain : location.origin).href
+    const sameHTTPSHost = location.protocol === 'https:' && location.hostname === domain
+    const origin = !domain || sameHTTPSHost ? location.origin : 'https://' + domain
+    const link = new URL(client.subscription, origin).href
     try {
       await navigator.clipboard.writeText(link)
       showMessage(i18n.t('standalone.copied'))

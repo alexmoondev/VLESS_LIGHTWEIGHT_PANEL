@@ -142,11 +142,27 @@ func parseConfig(raw json.RawMessage) (object, []object, error) {
 	return root, list, nil
 }
 
-func validateConfiguration(cfg *Configuration, oldDomain string) ([]Inbound, error) {
-	cfg.Domain = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(cfg.Domain), "."))
-	if cfg.Domain != "" && !validHost(cfg.Domain) {
-		return nil, errors.New("panel domain must be a DNS name without a scheme or port")
+func normalizeDomain(domain string) (string, error) {
+	domain = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(domain), "."))
+	if domain != "" && !validHost(domain) {
+		return "", errors.New("panel domain must be a DNS name without a scheme or port")
 	}
+	return domain, nil
+}
+
+func (cfg Configuration) ready() bool {
+	if cfg.Domain == "" {
+		return false
+	}
+	for _, profile := range cfg.Profiles {
+		if profile.SNI == "" {
+			return false
+		}
+	}
+	return true
+}
+
+func validateConfiguration(cfg *Configuration) ([]Inbound, error) {
 	root, list, err := parseConfig(cfg.Config)
 	if err != nil {
 		return nil, err
@@ -189,14 +205,16 @@ func validateConfiguration(cfg *Configuration, oldDomain string) ([]Inbound, err
 		if raw, ok := reality["serverNames"]; ok && json.Unmarshal(raw, &names) != nil {
 			return nil, fmt.Errorf("%s: serverNames must be an array", in.Tag)
 		}
-		if cfg.Domain != "" && (len(names) == 0 || (len(names) == 1 && names[0] == oldDomain)) {
-			names = []string{cfg.Domain}
-		}
 		profile := cfg.Profiles[in.Tag]
-		if profile.SNI == "" || profile.SNI == oldDomain && cfg.Domain != oldDomain && len(names) == 1 && names[0] == cfg.Domain {
-			if len(names) > 0 {
-				profile.SNI = names[0]
-			}
+		profile.SNI = strings.TrimSpace(profile.SNI)
+		if len(names) == 0 && profile.SNI != "" {
+			names = []string{profile.SNI}
+		}
+		if profile.SNI == "" && len(names) > 0 {
+			profile.SNI = names[0]
+		}
+		if profile.SNI != "" && !validHost(strings.ToLower(profile.SNI)) {
+			return nil, fmt.Errorf("%s: SNI must be a DNS name without a scheme or port", in.Tag)
 		}
 		if profile.SNI != "" {
 			allowed := false

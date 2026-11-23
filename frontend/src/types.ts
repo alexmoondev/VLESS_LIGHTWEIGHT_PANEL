@@ -37,8 +37,15 @@ export interface NodeInfo {
 }
 
 export interface PanelSettings {
-  panel: { name: string; listen: string; admin_username: string }
+  panel: PanelSettingsInput & { name: string; listen: string; admin_username: string; https_active: boolean }
   xray: CoreStatus
+}
+
+export interface PanelSettingsInput {
+  domain: string
+  certificate_path: string
+  private_key_path: string
+  direct_https: boolean
 }
 
 export interface Inbound {
@@ -55,7 +62,6 @@ export interface CoreStatus {
 }
 
 export interface XrayConfiguration {
-  domain: string
   config: XrayConfig
   profiles: Record<string, { sni: string; fingerprint: string }>
 }

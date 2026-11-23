@@ -38,10 +38,6 @@ export function renderInbounds(container: HTMLElement): () => void {
           </div>
           <span class="pill" data-core></span>
         </div>
-        <label class="field"><span>${tr('domain')}</span>
-          <input name="domain" placeholder="panel.example.com" required autocomplete="off" spellcheck="false">
-          <small class="muted">${tr('domainHint')}</small>
-        </label>
         <div data-form></div>
         <div data-json hidden>
           <textarea class="xray-json" aria-label="Xray JSON" spellcheck="false"></textarea>
@@ -54,11 +50,9 @@ export function renderInbounds(container: HTMLElement): () => void {
     const form = $<HTMLFormElement>('form', content)
     const formView = $('[data-form]', form)
     const jsonView = $('[data-json]', form)
-    const domain = $<HTMLInputElement>('[name=domain]', form)
     const message = $('[data-message]', form)
     const core = $('[data-core]', form)
     const submit = $<HTMLButtonElement>('[type=submit]', form)
-    domain.value = data.domain || (location.hostname.includes('.') && !/^\d+(\.\d+){3}$/.test(location.hostname) ? location.hostname : '')
 
     function showMessage(text: string, failed = false): void {
       message.textContent = text
@@ -107,20 +101,26 @@ export function renderInbounds(container: HTMLElement): () => void {
       else delete item.listen
       item.settings = { ...item.settings, decryption: value('decryption') }
       const stream = item.streamSettings!
+      const sni = value('sni')
+      const serverNames = list('serverNames')
+      const previous = Object.hasOwn(data.profiles, oldTag) ? data.profiles[oldTag]?.sni : ''
+      if (sni && serverNames.length === 1 && serverNames[0] === previous && sni !== previous) {
+        serverNames[0] = sni
+      }
       stream.xhttpSettings = { ...stream.xhttpSettings, path: value('path'), mode: value('mode') }
       if (value('host')) stream.xhttpSettings.host = value('host')
       else delete stream.xhttpSettings.host
       stream.realitySettings = {
         ...stream.realitySettings,
         target: value('target'),
-        serverNames: list('serverNames'),
+        serverNames,
         privateKey: value('privateKey'),
         shortIds: list('shortIds'),
       }
       delete stream.realitySettings.dest
       if (oldTag !== item.tag) delete data.profiles[oldTag]
       Object.defineProperty(data.profiles, item.tag, {
-        value: { sni: value('sni'), fingerprint: value('fingerprint') }, enumerable: true, configurable: true, writable: true,
+        value: { sni, fingerprint: value('fingerprint') }, enumerable: true, configurable: true, writable: true,
       })
     }
 
@@ -247,16 +247,15 @@ export function renderInbounds(container: HTMLElement): () => void {
 
     form.addEventListener('submit', async (event) => {
       event.preventDefault()
-      if (pending || !domain.reportValidity()) return
+      if (pending) return
       showMessage('')
       pending = true
       submit.disabled = true
       try {
         if (raw) readJSON()
         else readForm()
-        data = await api.saveInbounds({ domain: domain.value, config: data.config, profiles: data.profiles })
+        data = await api.saveInbounds({ config: data.config, profiles: data.profiles })
         if (disposed) return
-        domain.value = data.domain
         editor?.destroy()
         editor = undefined
         showCore()
@@ -308,7 +307,7 @@ function fields(inbound: XrayInbound, profile?: { sni: string; fingerprint: stri
     <fieldset class="standalone-fields"><legend>${tr('security')} · REALITY</legend>
       ${input('target', 'Target', reality?.target ?? reality?.dest, 'required')}
       ${input('serverNames', 'Server names', Array.isArray(reality?.serverNames) ? reality.serverNames.join(', ') : '')}
-      ${input('sni', 'SNI', profile?.sni)}
+      ${input('sni', tr('sniDomain'), profile?.sni, 'placeholder="sni.example.com"')}
       ${select('fingerprint', 'Fingerprint', profile?.fingerprint ?? 'chrome', fingerprints)}
       ${input('privateKey', 'Private key', reality?.privateKey, 'type="password" autocomplete="off" required')}
       ${input('shortIds', 'Short IDs', Array.isArray(reality?.shortIds) ? reality.shortIds.join(', ') : '', 'required')}

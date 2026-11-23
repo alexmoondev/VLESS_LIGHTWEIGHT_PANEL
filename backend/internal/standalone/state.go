@@ -73,7 +73,19 @@ func (c Client) active(now time.Time) bool {
 
 type state struct {
 	Configuration
+	PanelTLS
 	Clients []Client `json:"clients"`
+}
+
+type PanelTLS struct {
+	CertificatePath string `json:"certificate_path"`
+	PrivateKeyPath  string `json:"private_key_path"`
+	DirectHTTPS     bool   `json:"direct_https"`
+}
+
+type PanelSettings struct {
+	Domain string `json:"domain"`
+	PanelTLS
 }
 
 func newState(path, domain string) (state, error) {
@@ -87,7 +99,11 @@ func newState(path, domain string) (state, error) {
 		if data.Domain == "" && domain != "" {
 			data.Domain = domain
 		}
-		if _, err := validateConfiguration(&data.Configuration, oldDomain); err != nil {
+		data.Domain, err = normalizeDomain(data.Domain)
+		if err != nil {
+			return state{}, err
+		}
+		if _, err := validateConfiguration(&data.Configuration); err != nil {
 			return state{}, fmt.Errorf("read panel state: %w", err)
 		}
 		if data.Domain != oldDomain {
@@ -98,11 +114,15 @@ func newState(path, domain string) (state, error) {
 	if !errors.Is(err, os.ErrNotExist) {
 		return state{}, err
 	}
+	domain, err = normalizeDomain(domain)
+	if err != nil {
+		return state{}, err
+	}
 	cfg, err := defaultConfiguration(domain)
 	if err != nil {
 		return state{}, err
 	}
-	if _, err := validateConfiguration(&cfg, ""); err != nil {
+	if _, err := validateConfiguration(&cfg); err != nil {
 		return state{}, err
 	}
 	data = state{Configuration: cfg, Clients: []Client{}}
@@ -184,14 +204,38 @@ func (m *Manager) Configuration() Configuration {
 	return m.state.Configuration
 }
 
+func (m *Manager) PanelSettings() PanelSettings {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return PanelSettings{Domain: m.state.Domain, PanelTLS: m.state.PanelTLS}
+}
+
+func (m *Manager) SetPanelSettings(settings PanelSettings) error {
+	domain, err := normalizeDomain(settings.Domain)
+	if err != nil {
+		return err
+	}
+	if domain == "" {
+		return errors.New("panel domain is required")
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	next := m.state
+	next.Domain = domain
+	next.PanelTLS = settings.PanelTLS
+	if err := save(m.path, next); err != nil {
+		return fmt.Errorf("save panel settings: %w", err)
+	}
+	m.state = next
+	return nil
+}
+
 func (m *Manager) SetConfiguration(cfg Configuration) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if _, err := validateConfiguration(&cfg, m.state.Domain); err != nil {
+	cfg.Domain = m.state.Domain
+	if _, err := validateConfiguration(&cfg); err != nil {
 		return err
-	}
-	if cfg.Domain == "" {
-		return errors.New("panel domain is required")
 	}
 	for _, c := range m.state.Clients {
 		input := c.ClientInput
