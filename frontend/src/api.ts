@@ -1,4 +1,4 @@
-import type { ClientInput, ClientSnapshot, Inbound, InboundResponse, PanelSettings, PanelSettingsInput, XrayConfiguration } from './types'
+import type { ClientInput, ClientSnapshot, Inbound, InboundResponse, IPDashboard, IPGroup, PanelSettings, PanelSettingsInput, XrayConfiguration } from './types'
 
 // Мини-клиент API. Все запросы идут с cookie-сессией (same-origin).
 // При 401 broadcast события, на которое подписан роутер.
@@ -66,6 +66,14 @@ export const api = {
   realityKeys: () => request<{ private_key: string; short_id: string }>('/api/inbounds/reality', { method: 'POST' }),
 
   clients: () => request<ClientSnapshot>('/api/clients'),
+  dashboardIPs: (clientId: string) => request<IPDashboard>('/api/dashboard/ips?client=' + encodeURIComponent(clientId)),
+  blockIPGroup: (clientId: string, group: IPGroup) => request<IPDashboard>(
+    '/api/dashboard/ips/' + encodeURIComponent(clientId) + '/block',
+    { method: 'PUT', body: JSON.stringify(group) },
+  ),
+  scanIPGeo: (clientId: string) => request<{ countries: Record<string, string> }>(
+    '/api/dashboard/ips/' + encodeURIComponent(clientId) + '/geo', { method: 'POST' },
+  ),
   setIPBlocked: (ip: string, blocked: boolean) => request<ClientSnapshot>('/api/clients/blocked-ip', {
     method: 'PUT', body: JSON.stringify({ ip, blocked }),
   }),

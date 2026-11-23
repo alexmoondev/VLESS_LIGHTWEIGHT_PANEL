@@ -106,6 +106,7 @@ export interface ClientInput {
 
 export interface Client extends ClientInput {
   online_ips: string[]
+  ip_count: number
   id: string
   status: string
   traffic: number
@@ -117,4 +118,16 @@ export interface Client extends ClientInput {
 export interface ClientSnapshot {
   clients: Client[]
   blocked_ips: string[]
+}
+
+export interface IPGroup {
+  prefix: string
+  addresses: string[]
+}
+
+export interface IPDashboard {
+  clients: { id: string; name: string; ip_count: number; online_count: number }[]
+  client_id: string
+  rows: { address: string; online: boolean }[]
+  groups: IPGroup[]
 }

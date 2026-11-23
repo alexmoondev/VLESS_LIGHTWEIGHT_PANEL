@@ -3,6 +3,7 @@ module vlesspanel/backend
 go 1.27.3
 
 require (
+	github.com/oschwald/maxminddb-golang/v2 v2.9.0
 	github.com/shirou/gopsutil/v4 v4.26.10
 	golang.org/x/crypto v0.59.0
 )

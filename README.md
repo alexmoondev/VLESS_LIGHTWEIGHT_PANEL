@@ -140,6 +140,8 @@ sudo bash deploy/uninstall.sh
 
 ## API
 
+Дашборд показывает активные IP и до 512 уникальных адресов, замеченных по каждому клиенту с начала сбора. GEO определяет страну по локальным данным DB-IP Country Lite. При первом сканировании сервер скачивает общую базу, а поиск адресов выполняет локально. Группы IPv4 `/24`, `/16` и IPv6 `/64` с тремя и более адресами предлагаются для ручной проверки. После подтверждения блокируются перечисленные IP для всех подписок, они скрываются из таблицы. Разблокировать их можно в разделе «Клиенты». [DB-IP Country Lite](https://db-ip.com/db/download/ip-to-country-lite)
+
 Административные маршруты требуют сессионную cookie.
 
 | Метод | Путь | Назначение |
@@ -147,6 +149,8 @@ sudo bash deploy/uninstall.sh
 | GET | `/api/health` | Доступность HTTP-панели |
 | POST | `/api/auth/login`, `/api/auth/logout`, `/api/auth/credentials` | Сессия и учётные данные |
 | GET | `/api/auth/me`, `/api/stats/system`, `/api/nodes` | Профиль и статус |
+| GET | `/api/dashboard/ips?client={id}` | IP, счётчики и группы выбранного клиента |
+| POST, PUT | `/api/dashboard/ips/{id}/geo`, `/api/dashboard/ips/{id}/block` | Сканирование GEO и блокировка подтверждённых адресов |
 | POST | `/api/settings/restart` | Перезапуск панели и Xray |
 | GET, PUT | `/api/settings` | Домен панели и пути TLS-сертификатов |
 | GET, PUT | `/api/inbounds` | Конфигурация Xray и клиентские SNI/Fingerprint |

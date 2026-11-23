@@ -426,6 +426,10 @@ func (m *Manager) refresh(checkIPs bool) error {
 			changed = true
 		}
 		addresses := ips[c.ID]
+		if recorded := recordIPs(c.ObservedIPs, addresses); recorded != nil {
+			c.ObservedIPs = recorded
+			changed = true
+		}
 		if c.active(now) && c.IPLimit > 0 && len(addresses) > c.IPLimit {
 			c.BlockedUntil = now.Add(time.Minute)
 			changed = true

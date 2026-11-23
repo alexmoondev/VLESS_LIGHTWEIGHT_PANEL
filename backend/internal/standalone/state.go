@@ -43,6 +43,7 @@ type Client struct {
 	ResetAt      time.Time `json:"reset_at,omitzero"`
 	BlockedUntil time.Time `json:"blocked_until,omitzero"`
 	Devices      []device  `json:"devices,omitempty"`
+	ObservedIPs  []string  `json:"observed_ips,omitempty"`
 }
 
 type ClientView struct {
@@ -54,6 +55,7 @@ type ClientView struct {
 	DeviceCount  int       `json:"device_count"`
 	Subscription string    `json:"subscription"`
 	OnlineIPs    []string  `json:"online_ips"`
+	IPCount      int       `json:"ip_count"`
 }
 
 func (c Client) status(now time.Time) string {
@@ -302,7 +304,7 @@ func (m *Manager) ClientSnapshot() ([]ClientView, []string) {
 		view := ClientView{
 			ClientInput: c.ClientInput, ID: c.ID, Traffic: c.Traffic, ResetAt: c.ResetAt,
 			Status: c.status(now), DeviceCount: len(c.Devices), Subscription: "/sub/" + c.Token,
-			OnlineIPs: []string{},
+			OnlineIPs: []string{}, IPCount: len(c.ObservedIPs),
 		}
 		if running && view.Status == "active" {
 			view.OnlineIPs = append(view.OnlineIPs, m.onlineIPs[c.ID]...)

@@ -4,6 +4,7 @@ import { icons } from '../icons'
 import { i18n } from '../i18n'
 import type { StatsSnapshot } from '../types'
 import { $, esc, fmtBytes, fmtPct, fmtRate } from '../util'
+import { renderIPDashboard } from './dashboard-ips'
 
 const POLL_MS = 2000
 const COLOR = {
@@ -23,6 +24,8 @@ export function renderDashboard(container: HTMLElement): () => void {
       </div>
       <span class="pill live" id="dash-host">…</span>
     </header>
+
+    <section class="card dash-ips" id="dash-ips"></section>
 
     <div class="stat-grid">
       <section class="card stat-card" id="card-cpu">
@@ -76,6 +79,7 @@ export function renderDashboard(container: HTMLElement): () => void {
   const memChart = $('#mem-chart', container) as HTMLCanvasElement
   const swapChart = $('#swap-chart', container) as HTMLCanvasElement
   const netChart = $('#net-chart', container) as HTMLCanvasElement
+  const stopIPDashboard = renderIPDashboard($('#dash-ips', container))
 
   let alive = true
 
@@ -131,6 +135,7 @@ export function renderDashboard(container: HTMLElement): () => void {
   return () => {
     alive = false
     clearInterval(timer)
+    stopIPDashboard()
   }
 }
 

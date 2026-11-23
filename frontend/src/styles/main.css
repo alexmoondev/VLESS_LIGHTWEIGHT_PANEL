@@ -244,6 +244,63 @@ textarea.xray-json {
   margin-block: .25rem;
 }
 
+.dash-ips {
+  margin-bottom: 18px;
+}
+.dash-ips-head, .dash-ips-users {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.dash-ips-head {
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+.dash-ips h2, .dash-ips h3 {
+  margin: 0;
+}
+.dash-ips-users button span {
+  font-variant-numeric: tabular-nums;
+  opacity: .75;
+}
+.dash-ips-count, .dash-ips-groups {
+  margin: 12px 0;
+}
+.dash-ips-groups > p {
+  margin: 6px 0;
+}
+.dash-ips-groups button {
+  margin: 0 6px 6px 0;
+}
+.dash-ips-scroll {
+  max-height: 440px;
+  overflow: auto;
+}
+.dash-ips table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+.dash-ips th, .dash-ips td {
+  padding: 8px;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+.dash-ips-attribution {
+  display: inline-block;
+  margin-top: 8px;
+  font-size: .85rem;
+}
+.dash-ips-message {
+  margin: 8px 0 0;
+}
+.dash-ips-message.error {
+  color: var(--danger);
+}
+.dash-ips-message:empty {
+  display: none;
+}
 .blocked-ips {
   margin-top: 1rem;
   padding: 1rem;

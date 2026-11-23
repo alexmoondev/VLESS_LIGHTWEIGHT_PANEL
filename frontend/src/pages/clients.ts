@@ -87,6 +87,7 @@ export function renderClients(container: HTMLElement): () => void {
               <button class="btn ghost small" type="button" data-sort>${tr('traffic')} ${descending ? '↓' : '↑'}</button>
             </th>
             <th scope="col">${tr('onlineIPs')}</th>
+            <th scope="col">${esc(i18n.t('ipDash.total'))}</th>
             <th scope="col">${tr('ipLimit')}</th><th scope="col">${tr('hwidLimit')}</th><th scope="col">${tr('expires')}</th>
             <th scope="col">${tr('bindings')}</th><th scope="col">${tr('subscription')}</th>
           </tr></thead>
@@ -117,7 +118,8 @@ export function renderClients(container: HTMLElement): () => void {
         <td>${esc(fmtBytes(client.traffic))} / ${client.traffic_limit ? esc(fmtBytes(client.traffic_limit)) : '∞'}
           ${client.reset_at ? `<div class="muted small">${tr('resetAt')} ${dateLabel(client.reset_at)}</div>` : ''}
         </td>
-        <td>${client.online_ips.length ? client.online_ips.map((ip) => renderIP(ip, true)).join('') : '—'}</td>
+        <td>${client.online_ips.length}</td>
+        <td>${client.ip_count}</td>
         <td>${client.ip_limit || '∞'}</td>
         <td>${client.hwid_limit ? client.device_count + ' / ' + client.hwid_limit : '∞'}</td>
         <td>${dateLabel(client.expires_at)}</td>
