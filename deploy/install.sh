@@ -266,7 +266,7 @@ fi
 
 log 'Настройка UFW и SSH'
 apt-get install -y --no-install-recommends ufw ipset iptables nginx certbot fail2ban python3-systemd
-ufw insert 1 allow "$ssh_port/tcp" comment 'EZ-X SSH'
+ufw prepend allow "$ssh_port/tcp" comment 'EZ-X SSH'
 ufw allow 80/tcp comment 'EZ-X ACME'
 ufw allow 443/tcp comment 'EZ-X HTTPS and Xray'
 if [[ $(ufw status) == 'Status: inactive' ]]; then
