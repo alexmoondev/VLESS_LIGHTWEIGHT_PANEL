@@ -99,6 +99,11 @@ export function renderInbounds(container: HTMLElement): () => void {
       item.port = Number(value('port'))
       if (value('listen')) item.listen = value('listen')
       else delete item.listen
+      if (item.protocol === 'hysteria') {
+        const stream = item.streamSettings ??= {}
+        stream.tlsSettings = { ...(stream.tlsSettings as object), serverName: value('sni') }
+        return
+      }
       item.settings = { ...item.settings, decryption: value('decryption') }
       const stream = item.streamSettings!
       const sni = value('sni')
@@ -281,6 +286,15 @@ export function renderInbounds(container: HTMLElement): () => void {
 
 function fields(inbound: XrayInbound, profile?: { sni: string; fingerprint: string }): string {
   const stream = inbound.streamSettings
+  if (inbound.protocol === 'hysteria' && inbound.panelManaged) {
+    const tls = stream?.tlsSettings as {serverName?: string} | undefined
+    return `<fieldset class="standalone-fields"><legend>Hysteria2 · QUIC / TLS</legend>
+      <label class="field">${tr('tag')}<input name="tag" value="${esc(inbound.tag)}"></label>
+      <label class="field">${tr('port')} (UDP)<input type="number" name="port" min="1" max="65535" value="${inbound.port}"></label>
+      <label class="field">${tr('listen')}<input name="listen" value="${esc(inbound.listen || '')}"></label>
+      <label class="field">${tr('sniDomain')}<input name="sni" value="${esc(tls?.serverName || '')}"></label>
+    </fieldset>`
+  }
   if (inbound.protocol !== 'vless' || stream?.network !== 'xhttp' || stream?.security !== 'reality') {
     return `<p class="muted">${tr('rawOnly')}</p>`
   }

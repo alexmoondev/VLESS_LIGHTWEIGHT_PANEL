@@ -57,6 +57,37 @@ func TestPanelSettings(t *testing.T) {
 		}
 	}
 
+	for _, test := range []struct{ path, contains string }{{"/", "<article>"}, {"/panel/", "id=\"app\""}} {
+		if test.path == "/panel/" {
+			if _, err := web.Dist.ReadFile("dist/index.html"); os.IsNotExist(err) {
+				continue
+			}
+		}
+		res := httptest.NewRecorder()
+		s.mux.ServeHTTP(res, httptest.NewRequest("GET", test.path, nil))
+		check(res, 200)
+		if !bytes.Contains(res.Body.Bytes(), []byte(test.contains)) {
+			t.Fatalf("unexpected response at %s", test.path)
+		}
+	}
+	for _, session := range []string{"", token} {
+		req := httptest.NewRequest("POST", "/api/settings/restart", nil)
+		res := httptest.NewRecorder()
+		if session != "" {
+			req.AddCookie(&http.Cookie{Name: auth.SessionCookie, Value: session})
+		}
+		s.mux.ServeHTTP(res, req)
+		if session == "" {
+			check(res, 401)
+		} else {
+			check(res, 202)
+			select {
+			case <-s.restart:
+			default:
+				t.Fatal("restart was not requested")
+			}
+		}
+	}
 	check(send(panel, ""), http.StatusUnauthorized)
 	check(send(panel, token), http.StatusOK)
 	panel.Domain = "https://invalid.example.com"

@@ -46,9 +46,11 @@ export function renderSettings(container: HTMLElement): void {
           <input name="direct_https" type="checkbox">
           <span>${tr('directHTTPS')}</span>
         </label>
+        <label class="settings-checkbox"><input name="rotate_uid" type="checkbox"><span>${tr('rotateUID')}</span></label>
         <p class="muted small">${tr('tlsHint')}</p>
         <button class="btn primary" type="submit">${tr('save')}</button>
       </fieldset>
+      <button type="button" class="btn" data-restart>${tr('restartPanel')}</button>
       <p data-network-message role="status" hidden></p>
     </form>
 
@@ -150,6 +152,7 @@ export function renderSettings(container: HTMLElement): void {
     domain.value = s.panel.domain
     cert.value = s.panel.certificate_path
     key.value = s.panel.private_key_path
+    $<HTMLInputElement>('[name=rotate_uid]', network).checked = s.panel.rotate_uid
     https.checked = s.panel.direct_https
     $('#settings-kv', container).innerHTML = `
       <div><dt>${esc(i18n.t('settings.panelName'))}</dt><dd>${esc(s.panel.name)}</dd></div>
@@ -171,6 +174,7 @@ export function renderSettings(container: HTMLElement): void {
         domain: domain.value,
         certificate_path: cert.value,
         private_key_path: key.value,
+        rotate_uid: $<HTMLInputElement>('[name=rotate_uid]', network).checked,
         direct_https: https.checked,
       })
       showPanel(settings)
@@ -180,6 +184,16 @@ export function renderSettings(container: HTMLElement): void {
     } finally {
       networkFields.disabled = false
     }
+  })
+  const restart = $<HTMLButtonElement>('[data-restart]', network)
+  restart.addEventListener('click', async () => {
+    if (!window.confirm(i18n.t('standalone.restartConfirm'))) return
+    restart.disabled = true
+    try {
+      await api.restartPanel()
+      showNetworkMessage(i18n.t('standalone.restarting'))
+    } catch (err) { showNetworkMessage((err as Error).message, true) }
+    finally { restart.disabled = false }
   })
   void api.settings().then((settings) => {
     showPanel(settings)

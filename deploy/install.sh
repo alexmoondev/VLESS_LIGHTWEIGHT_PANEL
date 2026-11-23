@@ -6,15 +6,20 @@ umask 077
 die() { printf 'Ошибка: %s\n' "$*" >&2; exit 1; }
 log() { printf '\n==> %s\n' "$*"; }
 
-if [[ ${1:-} == --help || ${1:-} == -h ]]; then
-    printf 'Установка EZ-X на Debian/Ubuntu с systemd из корня репозитория:\n'
-    printf '  sudo --preserve-env=SSH_CONNECTION bash deploy/install.sh\n'
-    exit 0
-fi
-[[ $# == 0 ]] || die 'Допустим только аргумент --help.'
+[[ $# -le 1 ]] || die 'Используйте --help.'
+mode=${1:-install}
+case $mode in
+    --help|-h)
+        printf 'Установка и обновление EZ-X на Debian/Ubuntu с systemd:\n'
+        printf '  sudo --preserve-env=SSH_CONNECTION bash deploy/install.sh\n'
+        printf '  sudo bash deploy/install.sh --update\n'
+        exit 0
+        ;;
+    install|--update) ;;
+    *) die 'Используйте --help.' ;;
+esac
 [[ $EUID == 0 && $(uname -s) == Linux && -d /run/systemd/system ]] ||
     die 'Запустите скрипт с sudo на Linux с systemd.'
-[[ -t 0 ]] || die 'Нужен интерактивный SSH-сеанс.'
 . /etc/os-release
 [[ $ID == debian || $ID == ubuntu ]] || die 'Поддерживаются Debian и Ubuntu.'
 
@@ -43,49 +48,67 @@ acme_dir=/var/www/ez-x-acme
 access_file=/opt/dash-acess.txt
 guard_bin=/usr/local/bin/traffic-guard
 xray_dir=/usr/local/lib/ez-x/xray
-read -r ssh_peer _ _ ssh_port <<< "${SSH_CONNECTION:-}"
-[[ ${ssh_port:-} =~ ^[1-9][0-9]{0,4}$ && $ssh_port -le 65535 &&
-    $ssh_port != 80 && $ssh_port != 443 && $ssh_port != 8080 && $ssh_port != 9443 ]] ||
-    die 'Запустите по SSH с sudo --preserve-env=SSH_CONNECTION. Для SSH нужен отдельный порт.'
-[[ $ssh_peer =~ ^[0-9a-fA-F:.]+$ ]] || die 'Не удалось прочитать адрес SSH-клиента.'
+panel_binary=/usr/local/bin/ez-x
+panel_unit=/etc/systemd/system/ez-x.service
 
 exec 9>/run/lock/ez-x-install.lock
-flock -n 9 || die 'Установщик уже запущен.'
+flock -n 9 || die 'Установка, обновление или удаление EZ-X уже выполняется.'
 pending=$install_dir/install-domain
 pending_password=$install_dir/install-password
-if [[ -f $install_dir/installed ]]; then
+if [[ $mode == --update ]]; then
+    [[ -f $install_dir/installed && -f $install_dir/panel.env &&
+        -f $state_dir/config.json && -f $state_dir/panel-state.json ]] ||
+        die 'Для обновления нужны данные установки EZ-X, созданные deploy/install.sh.'
+elif [[ -f $install_dir/installed ]]; then
     rm -f -- "$pending_password"
-    printf 'EZ-X уже установлен для https://%s\n' "$(<"$install_dir/installed")"
+    printf 'Для https://%s сохранена установка EZ-X. Используйте --update.\n' "$(<"$install_dir/installed")"
     exit 0
 fi
 
-if [[ ! -f $pending ]]; then
-    for path in "$install_dir" "$state_dir" "$site" "$access_file" "$guard_bin" \
-        /usr/local/bin/ez-x "$xray_dir" /etc/systemd/system/ez-x.service \
-        /etc/systemd/system/ez-x.service.d /etc/fail2ban/jail.d/ez-x-sshd.local \
-        /etc/letsencrypt/renewal-hooks/deploy/ez-x-nginx /etc/systemd/system/antiscan-ipset-restore.service \
-        /etc/ipset.conf; do
-        [[ ! -e $path && ! -L $path ]] || die "Обнаружена существующая конфигурация ($path). Для новой установки используйте чистый VPS."
-    done
-    for port in 80 443 8080 9443; do
-        listeners=$(ss -H -ltn "sport = :$port")
-        [[ -z $listeners ]] || die "TCP-порт $port уже занят."
+if [[ $mode == install ]]; then
+    [[ -t 0 ]] || die 'Нужен интерактивный SSH-сеанс.'
+    read -r ssh_peer _ _ ssh_port <<< "${SSH_CONNECTION:-}"
+    [[ ${ssh_port:-} =~ ^[1-9][0-9]{0,4}$ && $ssh_port -le 65535 &&
+        $ssh_port != 80 && $ssh_port != 443 && $ssh_port != 61337 && $ssh_port != 9443 ]] ||
+        die 'Запустите по SSH с sudo --preserve-env=SSH_CONNECTION. Для SSH нужен отдельный порт.'
+    [[ $ssh_peer =~ ^[0-9a-fA-F:.]+$ ]] || die 'Не удалось прочитать адрес SSH-клиента.'
+    if [[ ! -f $pending ]]; then
+        for path in "$install_dir" /etc/ez-x-tls "$state_dir" "$site" "$access_file" "$guard_bin" \
+            "$panel_binary" "$xray_dir" "$panel_unit" \
+            /etc/systemd/system/ez-x.service.d /etc/fail2ban/jail.d/ez-x-sshd.local \
+            /etc/letsencrypt/renewal-hooks/deploy/ez-x-nginx /etc/systemd/system/antiscan-ipset-restore.service \
+            /etc/ipset.conf; do
+            [[ ! -e $path && ! -L $path ]] || die "Обнаружена существующая конфигурация ($path). Для новой установки используйте чистый VPS."
+        done
+        for port in 80 443 61337 9443; do
+            listeners=$(ss -H -ltn "sport = :$port")
+            [[ -z $listeners ]] || die "TCP-порт $port уже занят."
+        done
+    fi
+    for firewall in firewalld nftables; do
+        if systemctl is-active --quiet "$firewall.service"; then
+            die "Обнаружен действующий $firewall. Установщик рассчитан на VPS с UFW."
+        fi
     done
 fi
-for firewall in firewalld nftables; do
-    if systemctl is-active --quiet "$firewall.service"; then
-        die "Обнаружен действующий $firewall. Установщик рассчитан на VPS с UFW."
-    fi
-done
 
 work=$(mktemp -d)
 list_server=
+update_pending=false
 cleanup() {
+    local result=$?
     if [[ -n $list_server ]]; then kill "$list_server" 2>/dev/null || true; fi
+    if $update_pending && ! rollback_update; then
+        printf 'Откат не завершён. Резервная копия доступна в %s.\n' "$work/backup" >&2
+        exit 1
+    fi
     rm -rf -- "$work"
+    return "$result"
 }
 trap cleanup EXIT
-trap 'printf "Установка прервана на строке %s. После устранения причины можно запустить скрипт повторно.\n" "$LINENO" >&2' ERR
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'printf "Операция прервана на строке %s. После устранения причины можно запустить скрипт повторно.\n" "$LINENO" >&2' ERR
 export DEBIAN_FRONTEND=noninteractive LC_ALL=C
 
 request() { curl --fail --silent --show-error --connect-timeout 10 --max-time 30 "$@"; }
@@ -95,46 +118,6 @@ download() {
         die "Не удалось скачать $1"
 }
 verify_sha() { printf '%s  %s\n' "$1" "$2" | sha256sum --check --status; }
-
-log 'Установка системных зависимостей'
-apt-get update
-apt-get install -y --no-install-recommends ca-certificates curl dnsutils git iproute2 jq \
-    openssl python3 unzip xz-utils apache2-utils
-
-read -rp 'Email для Let’s Encrypt: ' email
-[[ $email =~ ^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$ ]] || die 'Проверьте email.'
-read -rp 'Публичный IPv4 VPS: ' public_ip
-python3 -c 'import ipaddress, sys; ip = ipaddress.IPv4Address(sys.argv[1]); sys.exit(not ip.is_global or ip.is_multicast)' "$public_ip" ||
-    die 'Укажите публичный IPv4.'
-
-label='[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?'
-provider=own
-if [[ -f $pending ]]; then
-    domain=$(<"$pending")
-    printf 'Продолжение установки для %s.\n' "$domain"
-else
-    printf '1. Свой домен\n2. agentdomains.co\n3. Dynu (dynu.com)\n'
-    read -rp 'Способ настройки домена [1]: ' choice
-    case ${choice:-1} in
-        1) read -rp 'Полное DNS-имя панели: ' domain ;;
-        2|3)
-            read -rp 'Имя поддомена: ' name
-            name=${name,,}
-            [[ $name =~ ^$label$ ]] || die 'Проверьте имя поддомена.'
-            if [[ $choice == 2 ]]; then
-                provider=agentdomains
-                domain=$name.agentdomains.co
-            else
-                provider=dynu
-                domain=$name.dynu.com
-            fi
-            ;;
-        *) die 'Выберите 1, 2 или 3.' ;;
-    esac
-fi
-domain=${domain,,}
-[[ ${#domain} -le 253 && $domain =~ ^($label\.)+$label$ && ! $domain =~ ^[0-9.]+$ ]] ||
-    die 'Укажите DNS-имя без схемы и порта.'
 
 dns_ready() {
     local ipv4 ipv6
@@ -157,6 +140,123 @@ install_go() {
     tar -xzf "$work/$archive" -C "$work"
     export PATH="$work/go/bin:$PATH"
 }
+
+build_panel() {
+    local node_url node_sha node_archive node_release
+    install_go
+    node_url=https://nodejs.org/dist/latest-v22.x
+    download "$node_url/SHASUMS256.txt" "$work/node-shas"
+    read -r node_sha node_archive < <(awk -v arch="$node_arch" '$2 ~ ("^node-v22\\.[0-9]+\\.[0-9]+-linux-" arch "\\.tar\\.xz$") {print; exit}' "$work/node-shas") ||
+        die 'Архив Node.js для этой архитектуры отсутствует в списке контрольных сумм.'
+    node_release=${node_archive#node-}
+    download "https://nodejs.org/dist/${node_release%-linux-*}/$node_archive" "$work/$node_archive"
+    verify_sha "$node_sha" "$work/$node_archive" || die 'SHA256 архива Node.js не совпала.'
+    tar -xJf "$work/$node_archive" -C "$work"
+    export PATH="$work/${node_archive%.tar.xz}/bin:$PATH"
+
+    mkdir -p "$work/src/frontend" "$work/src/backend/web"
+    cp -a "$source_dir/frontend/src" "$source_dir/frontend/"*.json "$source_dir/frontend/"*.ts \
+        "$source_dir/frontend/index.html" "$work/src/frontend/"
+    cp -a "$source_dir/backend/cmd" "$source_dir/backend/internal" "$source_dir/backend/"go.{mod,sum} "$work/src/backend/"
+    cp -a "$source_dir/backend/web/web.go" "$work/src/backend/web/"
+    (cd "$work/src/frontend" && npm ci --no-audit --no-fund && npm run build)
+    (cd "$work/src/backend" && CGO_ENABLED=0 go build -mod=readonly -trimpath -ldflags='-s -w' -o "$work/ez-x" ./cmd/server)
+}
+
+install_atomic() {
+    local input=$1 output=$2 mode=$3 staged
+    staged=$(mktemp -- "${output}.XXXXXXXX") || return 1
+    if ! install -m "$mode" "$input" "$staged" || ! mv -T -- "$staged" "$output"; then
+        rm -f -- "$staged"
+        return 1
+    fi
+}
+
+rollback_update() {
+    log 'Откат обновления панели'
+    if $update_files_changed; then
+        if [[ -f $panel_unit ]]; then
+            systemctl stop ez-x || return 1
+            if systemctl is-enabled --quiet ez-x; then systemctl disable ez-x || return 1; fi
+        fi
+        if [[ -f $work/backup/ez-x ]]; then
+            install_atomic "$work/backup/ez-x" "$panel_binary" 0755 || return 1
+        else
+            rm -f -- "$panel_binary" || return 1
+        fi
+        if [[ -f $work/backup/ez-x.service ]]; then
+            install_atomic "$work/backup/ez-x.service" "$panel_unit" 0644 || return 1
+        else
+            rm -f -- "$panel_unit" || return 1
+        fi
+        cp -a -- "$work/backup/config.json" "$work/backup/panel-state.json" "$state_dir/" || return 1
+        systemctl daemon-reload || return 1
+    fi
+    if $update_was_enabled; then systemctl enable ez-x || return 1; fi
+    if $update_was_active; then systemctl start ez-x || return 1; fi
+}
+
+update_panel() {
+    local listen domain scheme=http check_public=false
+    local -a local_tls=()
+    listen=$(jq -er '.listen | strings | select(length > 0)' "$state_dir/config.json")
+    case $listen in
+        0.0.0.0:*|:*) listen=127.0.0.1:${listen##*:} ;;
+        '[::]:'*) listen="[::1]:${listen##*:}" ;;
+    esac
+    domain=$(<"$install_dir/installed")
+    if jq -e '.direct_https == true' "$state_dir/panel-state.json" >/dev/null; then
+        scheme=https
+        # This is a direct probe of the configured local listener, without DNS/SNI.
+        local_tls=(--insecure)
+    fi
+    log 'Сборка новой версии EZ-X'
+    build_panel
+
+    local -a public_check=(--noproxy '*' --max-time 3 --resolve "$domain:443:127.0.0.1"
+        "https://$domain/api/health")
+    if request "${public_check[@]}" 2>/dev/null | jq -e '.status == "ok"' >/dev/null; then
+        check_public=true
+    fi
+
+    mkdir "$work/backup"
+    if [[ -f $panel_binary ]]; then cp -a -- "$panel_binary" "$work/backup/ez-x"; fi
+    if [[ -f $panel_unit ]]; then cp -a -- "$panel_unit" "$work/backup/ez-x.service"; fi
+    update_was_active=false
+    update_was_enabled=false
+    update_files_changed=false
+    if systemctl is-enabled --quiet ez-x; then update_was_enabled=true; fi
+    if systemctl is-active --quiet ez-x; then update_was_active=true; fi
+    update_pending=true
+    if [[ -f $panel_unit ]] || $update_was_active; then systemctl stop ez-x; fi
+    cp -a -- "$state_dir/config.json" "$state_dir/panel-state.json" "$work/backup/"
+
+    update_files_changed=true
+    install_atomic "$work/ez-x" "$panel_binary" 0755
+    install_atomic "$source_dir/deploy/ez-x.service" "$panel_unit" 0644
+    systemctl daemon-reload
+    systemctl enable --now ez-x
+    log 'Проверка новой версии'
+    local attempt
+    for ((attempt = 0; attempt < 20; attempt++)); do
+        if systemctl is-active --quiet ez-x &&
+            request --noproxy '*' --max-time 3 "${local_tls[@]}" "$scheme://$listen/api/health" 2>/dev/null |
+                jq -e '.status == "ok"' >/dev/null &&
+            { ! $check_public || request "${public_check[@]}" 2>/dev/null |
+                jq -e '.status == "ok"' >/dev/null; }; then
+            update_pending=false
+            printf 'EZ-X обновлён. Панель доступна по адресу https://%s/panel/\n' "$domain"
+            return
+        fi
+        sleep 1
+    done
+    die 'Новая версия не прошла проверку. Подробности доступны в journalctl -u ez-x.'
+}
+
+if [[ $mode == --update ]]; then
+    update_panel
+    exit 0
+fi
 
 dynu_request() {
     local key=$1 endpoint=$2
@@ -208,6 +308,46 @@ configure_dynu() {
         die 'Dynu не подтвердил настройку имени.'
 }
 
+log 'Установка системных зависимостей'
+apt-get update
+apt-get install -y --no-install-recommends ca-certificates curl dnsutils git iproute2 jq \
+    openssl python3 unzip xz-utils apache2-utils
+
+read -rp 'Email для Let’s Encrypt: ' email
+[[ $email =~ ^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$ ]] || die 'Проверьте email.'
+read -rp 'Публичный IPv4 VPS: ' public_ip
+python3 -c 'import ipaddress, sys; ip = ipaddress.IPv4Address(sys.argv[1]); sys.exit(not ip.is_global or ip.is_multicast)' "$public_ip" ||
+    die 'Укажите публичный IPv4.'
+
+label='[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?'
+provider=own
+if [[ -f $pending ]]; then
+    domain=$(<"$pending")
+    printf 'Продолжение установки для %s.\n' "$domain"
+else
+    printf '1. Свой домен\n2. agentdomains.co\n3. Dynu (dynu.com)\n'
+    read -rp 'Способ настройки домена [1]: ' choice
+    case ${choice:-1} in
+        1) read -rp 'Полное DNS-имя панели: ' domain ;;
+        2|3)
+            read -rp 'Имя поддомена: ' name
+            name=${name,,}
+            [[ $name =~ ^$label$ ]] || die 'Проверьте имя поддомена.'
+            if [[ $choice == 2 ]]; then
+                provider=agentdomains
+                domain=$name.agentdomains.co
+            else
+                provider=dynu
+                domain=$name.dynu.com
+            fi
+            ;;
+        *) die 'Выберите 1, 2 или 3.' ;;
+    esac
+fi
+domain=${domain,,}
+[[ ${#domain} -le 253 && $domain =~ ^($label\.)+$label$ && ! $domain =~ ^[0-9.]+$ ]] ||
+    die 'Укажите DNS-имя без схемы и порта.'
+
 if ! dns_ready; then
     case $provider in
         agentdomains)
@@ -234,24 +374,7 @@ if ! dns_ready; then
 fi
 
 log 'Сборка панели и скачивание Xray и TrafficGuard'
-install_go
-node_url=https://nodejs.org/dist/latest-v22.x
-download "$node_url/SHASUMS256.txt" "$work/node-shas"
-read -r node_sha node_archive < <(awk -v arch="$node_arch" '$2 ~ ("^node-v22\\.[0-9]+\\.[0-9]+-linux-" arch "\\.tar\\.xz$") {print; exit}' "$work/node-shas") ||
-    die 'Архив Node.js для этой архитектуры отсутствует в списке контрольных сумм.'
-node_release=${node_archive#node-}
-download "https://nodejs.org/dist/${node_release%-linux-*}/$node_archive" "$work/$node_archive"
-verify_sha "$node_sha" "$work/$node_archive" || die 'SHA256 архива Node.js не совпала.'
-tar -xJf "$work/$node_archive" -C "$work"
-export PATH="$work/${node_archive%.tar.xz}/bin:$PATH"
-
-mkdir -p "$work/src/frontend" "$work/src/backend/web"
-cp -a "$source_dir/frontend/src" "$source_dir/frontend/"*.json "$source_dir/frontend/"*.ts \
-    "$source_dir/frontend/index.html" "$work/src/frontend/"
-cp -a "$source_dir/backend/cmd" "$source_dir/backend/internal" "$source_dir/backend/"go.{mod,sum} "$work/src/backend/"
-cp -a "$source_dir/backend/web/web.go" "$work/src/backend/web/"
-(cd "$work/src/frontend" && npm ci --no-audit --no-fund && npm run build)
-(cd "$work/src/backend" && CGO_ENABLED=0 go build -mod=readonly -trimpath -ldflags='-s -w' -o "$work/ez-x" ./cmd/server)
+build_panel
 
 download "https://github.com/XTLS/Xray-core/releases/download/v26.11.9/$xray_asset" "$work/xray.zip"
 verify_sha "$xray_sha" "$work/xray.zip" || die 'SHA256 архива Xray не совпала.'
@@ -268,6 +391,7 @@ log 'Настройка UFW и SSH'
 apt-get install -y --no-install-recommends ufw ipset iptables nginx certbot fail2ban python3-systemd
 ufw prepend allow "$ssh_port/tcp" comment 'EZ-X SSH'
 ufw allow 80/tcp comment 'EZ-X ACME'
+ufw allow 443/udp comment 'EZ-X Hysteria2'
 ufw allow 443/tcp comment 'EZ-X HTTPS and Xray'
 if [[ $(ufw status) == 'Status: inactive' ]]; then
     ufw --force enable
@@ -314,7 +438,7 @@ server {
     ssl_certificate_key $cert_dir/privkey.pem;
     access_log off;
     location / {
-        proxy_pass http://127.0.0.1:8080;
+        proxy_pass http://127.0.0.1:61337;
         proxy_set_header Host \$host;
         proxy_set_header X-Forwarded-Proto https;
     }
@@ -328,6 +452,9 @@ cat >"$work/reload-nginx" <<EOF
 #!/bin/sh
 set -eu
 [ "\${RENEWED_LINEAGE:-}" = "$cert_dir" ] || exit 0
+install -o root -g ez-x -m 0640 "$cert_dir/fullchain.pem" /etc/ez-x-tls/fullchain.pem
+install -o root -g ez-x -m 0640 "$cert_dir/privkey.pem" /etc/ez-x-tls/privkey.pem
+systemctl try-restart ez-x
 nginx -t
 systemctl reload nginx
 EOF
@@ -406,12 +533,15 @@ log 'Запуск EZ-X через systemd'
 if ! id ez-x >/dev/null 2>&1; then
     useradd --system --user-group --no-create-home --shell /usr/sbin/nologin ez-x
 fi
+install -d -o root -g ez-x -m 0750 /etc/ez-x-tls
+install -o root -g ez-x -m 0640 "$cert_dir/fullchain.pem" /etc/ez-x-tls/fullchain.pem
+install -o root -g ez-x -m 0640 "$cert_dir/privkey.pem" /etc/ez-x-tls/privkey.pem
 install -d -o ez-x -g ez-x -m 0700 "$state_dir"
 install -d -m 0755 "$xray_dir" /etc/systemd/system/ez-x.service.d
 install -m 0755 "$work/xray/xray" "$xray_dir/xray"
 install -m 0644 "$work/xray/"*.dat "$xray_dir/"
-install -m 0755 "$work/ez-x" /usr/local/bin/ez-x
-install -m 0644 "$source_dir/deploy/ez-x.service" /etc/systemd/system/ez-x.service
+install_atomic "$work/ez-x" "$panel_binary" 0755
+install_atomic "$source_dir/deploy/ez-x.service" "$panel_unit" 0644
 printf '[Unit]\nWants=nginx.service\nAfter=nginx.service\n' >"$work/nginx-order.conf"
 install -m 0644 "$work/nginx-order.conf" /etc/systemd/system/ez-x.service.d/nginx.conf
 printf 'XRAY_LOCATION_ASSET=%s\n' "$xray_dir" >"$work/panel.env"
@@ -428,7 +558,7 @@ if [[ ! -e $state_dir/config.json ]]; then
     [[ $password_hash == '$2y$'* ]] || die 'Не удалось получить bcrypt-хеш.'
     printf '%s\n' "$password_hash" | jq --raw-input --slurp \
         --arg domain "$domain" --arg xray "$xray_dir/xray" '
-        {listen: "127.0.0.1:8080", admin_username: "admin", admin_password_hash: rtrimstr("\n"),
+        {listen: "127.0.0.1:61337", admin_username: "admin", admin_password_hash: rtrimstr("\n"),
          default_admin_password: "", secure_cookies: true, panel_domain: $domain, xray_binary: $xray}
     ' >"$work/config.json"
     install -o ez-x -g ez-x -m 0600 "$work/config.json" "$state_dir/config.json"
@@ -447,6 +577,8 @@ done
 printf '{"username":"admin","password":"%s"}\n' "$password" |
     nginx_api --cookie-jar "$work/cookies" --header 'Content-Type: application/json' \
         --data-binary @- "$url/api/auth/login" >/dev/null
+jq -n --arg domain "$domain" '{domain:$domain, certificate_path:"/etc/ez-x-tls/fullchain.pem", private_key_path:"/etc/ez-x-tls/privkey.pem"}' |
+    nginx_api --cookie "$work/cookies" --header 'Content-Type: application/json' --request PUT --data-binary @- "$url/api/settings" >/dev/null
 nginx_api --cookie "$work/cookies" "$url/api/inbounds" >"$work/inbounds.json"
 tag=VLESS_XHTTP_REALITY
 jq -e --arg tag "$tag" '
@@ -473,7 +605,7 @@ public_api --cookie "$work/cookies" "$url/api/nodes" |
     jq -e 'any(.nodes[]; .id == "local" and .status == "online")' >/dev/null ||
     die 'Xray не вышел в online. Проверьте journalctl -u ez-x.'
 
-printf 'Панель: %s\nЛогин: admin\nПароль: %s\n' "$url" "$password" >"$work/access"
+printf 'Панель: %s/panel/\nЛогин: admin\nПароль: %s\n' "$url" "$password" >"$work/access"
 install -o root -g root -m 0600 "$work/access" "$access_file"
 mv -T -- "$pending" "$install_dir/installed"
 rm -f -- "$pending_password"

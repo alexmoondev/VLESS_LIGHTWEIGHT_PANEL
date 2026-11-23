@@ -76,6 +76,7 @@ export const api = {
   ),
 
   settings: () => request<PanelSettings>('/api/settings'),
+  restartPanel: () => request('/api/settings/restart', {method: 'POST'}),
   saveSettings: (settings: PanelSettingsInput) => request<PanelSettings>('/api/settings', {
     method: 'PUT', body: JSON.stringify(settings),
   }),

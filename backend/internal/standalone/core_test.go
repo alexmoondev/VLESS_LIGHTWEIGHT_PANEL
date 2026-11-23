@@ -1,7 +1,9 @@
 package standalone
 
 import (
+	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
@@ -184,6 +186,82 @@ func TestStandaloneXray(t *testing.T) {
 	if len(m.Clients()) != 0 {
 		t.Fatal("client deletion was not applied")
 	}
+}
+
+func TestHysteria2(t *testing.T) {
+	binary := os.Getenv("EZ_X_TEST_XRAY")
+	if binary == "" {
+		t.Skip("set EZ_X_TEST_XRAY")
+	}
+	dir := t.TempDir()
+	target := httptest.NewTLSServer(http.NotFoundHandler())
+	defer target.Close()
+	cert := target.TLS.Certificates[0]
+	key, err := x509.MarshalPKCS8PrivateKey(cert.PrivateKey)
+	must(t, err)
+	panel := PanelSettings{Domain: "example.com", PanelTLS: PanelTLS{CertificatePath: filepath.Join(dir, "cert.pem"), PrivateKeyPath: filepath.Join(dir, "key.pem"), RotateUID: true}}
+	must(t, os.WriteFile(panel.CertificatePath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert.Certificate[0]}), 0600))
+	must(t, os.WriteFile(panel.PrivateKeyPath, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: key}), 0600))
+	m, err := New(filepath.Join(dir, "state.json"), panel.Domain, binary)
+	must(t, err)
+	defer m.stop()
+	cfg := m.Configuration()
+	root, list, err := parseConfig(cfg.Config)
+	must(t, err)
+	sock, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	must(t, err)
+	port := sock.LocalAddr().(*net.UDPAddr).Port
+	sock.Close()
+	put(list[1], "port", port)
+	put(list[1], "listen", "127.0.0.1")
+	put(root, "inbounds", list)
+	destination := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, "hy-ok") }))
+	defer destination.Close()
+	put(root, "outbounds", []any{map[string]any{"tag": "DIRECT", "protocol": "freedom", "settings": map[string]any{"finalRules": []any{map[string]any{"action": "allow", "network": "tcp", "ip": []string{"127.0.0.1"}, "port": fmt.Sprint(destination.Listener.Addr().(*net.TCPAddr).Port)}}}}, map[string]any{"tag": "BLOCK", "protocol": "blackhole"}})
+	cfg.Config, err = json.Marshal(root)
+	must(t, err)
+	must(t, m.SetConfiguration(cfg))
+	must(t, m.SetPanelSettings(panel))
+	must(t, m.SaveClient("", ClientInput{Name: "alice", Inbounds: []string{"HYSTERIA2_TLS"}}))
+	view := m.Clients()[0]
+	links, err := m.Subscription(strings.TrimPrefix(view.Subscription, "/sub/"), "")
+	must(t, err)
+	if len(links) != 1 {
+		t.Fatal("missing Hysteria2 subscription")
+	}
+	link, err := url.Parse(links[0])
+	must(t, err)
+	id := link.User.Username()
+	if link.Scheme != "hysteria2" || id == view.ID || id != m.state.credential(view.ID, time.Now()) || id == m.state.credential(view.ID, time.Now().Add(24*time.Hour)) {
+		t.Fatal("incorrect rotating credential")
+	}
+	sockTCP, err := net.Listen("tcp4", "127.0.0.1:0")
+	must(t, err)
+	proxyAddr := sockTCP.Addr().String()
+	proxyPort := sockTCP.Addr().(*net.TCPAddr).Port
+	sockTCP.Close()
+	raw := fmt.Sprintf(`{"inbounds":[{"listen":"127.0.0.1","port":%d,"protocol":"http"}],"outbounds":[{"protocol":"hysteria","settings":{"version":2,"address":"127.0.0.1","port":%d},"streamSettings":{"network":"hysteria","security":"tls","tlsSettings":{"serverName":"example.com","certificates":[{"usage":"verify","certificateFile":%q}]},"hysteriaSettings":{"version":2,"auth":%q}}}]}`, proxyPort, port, panel.CertificatePath, id)
+	cmd := exec.Command(binary, "run", "-format", "json", "-config", "stdin:")
+	cmd.Stdin = strings.NewReader(raw)
+	cmd.Stderr = os.Stderr
+	cmd.Stdout = os.Stdout
+	must(t, cmd.Start())
+	defer func() { cmd.Process.Kill(); cmd.Wait() }()
+	transport := &http.Transport{Proxy: http.ProxyURL(&url.URL{Scheme: "http", Host: proxyAddr})}
+	defer transport.CloseIdleConnections()
+	client := http.Client{Transport: transport, Timeout: 2 * time.Second}
+	for deadline := time.Now().Add(8 * time.Second); time.Now().Before(deadline); {
+		res, err := client.Get(destination.URL)
+		if err == nil {
+			body, _ := io.ReadAll(res.Body)
+			res.Body.Close()
+			if string(body) == "hy-ok" {
+				return
+			}
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	t.Fatal("Hysteria2 proxy failed: ", m.core.output.String())
 }
 
 func testProxy(t *testing.T, binary string, serverPort int, link *url.URL) *http.Client {

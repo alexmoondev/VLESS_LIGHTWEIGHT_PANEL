@@ -1,6 +1,7 @@
 import { defineConfig } from 'vite'
 
 export default defineConfig({
+  base: '/panel/',
   build: {
     outDir: '../backend/web/dist',
     emptyOutDir: true,
@@ -9,8 +10,8 @@ export default defineConfig({
     host: true,
     port: 5173,
     proxy: {
-      '/api': 'http://127.0.0.1:8080',
-      '/sub': 'http://127.0.0.1:8080',
+      '/api': 'http://127.0.0.1:61337',
+      '/sub': 'http://127.0.0.1:61337',
     },
   },
 })

@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"vlesspanel/backend/internal/article"
 	"vlesspanel/backend/internal/auth"
 	"vlesspanel/backend/internal/config"
 	"vlesspanel/backend/internal/standalone"
@@ -24,7 +25,11 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
+var ErrRestart = errors.New("panel restart requested")
+
 type Server struct {
+	restart       chan struct{}
+	restartOnce   sync.Once
 	cfg           *config.Config
 	auth          *auth.Manager
 	stats         *stats.Collector
@@ -44,7 +49,7 @@ func New(cfg *config.Config, dist embed.FS) (*Server, error) {
 		return nil, err
 	}
 	s := &Server{
-		cfg:   cfg,
+		cfg: cfg, restart: make(chan struct{}),
 		auth:  auth.NewManager(cfg.AdminUsername, cfg.AdminPasswordHash, cfg.AdminPasswordEnv, cfg.SessionSecret, time.Duration(cfg.SessionTTLHours)*time.Hour, cfg.SecureCookies),
 		stats: stats.NewCollector(),
 		xray:  xray,
@@ -93,7 +98,10 @@ func (s *Server) Run(ctx context.Context) error {
 	defer requestShutdown()
 	go func() {
 		defer close(shutdownDone)
-		<-shutdownCtx.Done()
+		select {
+		case <-shutdownCtx.Done():
+		case <-s.restart:
+		}
 		shutdown, stop := context.WithTimeout(context.Background(), 20*time.Second)
 		defer stop()
 		if err := srv.Shutdown(shutdown); err != nil {
@@ -110,6 +118,11 @@ func (s *Server) Run(ctx context.Context) error {
 	cancel()
 	<-coreDone
 	if errors.Is(err, http.ErrServerClosed) {
+		select {
+		case <-s.restart:
+			return ErrRestart
+		default:
+		}
 		return nil
 	}
 	return err
@@ -147,7 +160,15 @@ func (s *Server) routes(dist embed.FS) {
 		httpError(w, http.StatusNotFound, "endpoint not found")
 	})
 
-	mux.Handle("/", spaHandler(dist))
+	mux.HandleFunc("POST /api/settings/restart", s.auth.Require(func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusAccepted, map[string]bool{"restarting": true})
+		s.restartOnce.Do(func() { close(s.restart) })
+	}))
+	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Write([]byte(article.HTML))
+	})
+	mux.Handle("GET /panel/", http.StripPrefix("/panel", spaHandler(dist)))
 	s.mux = mux
 }
 
@@ -266,29 +287,7 @@ func spaHandler(dist embed.FS) http.HandlerFunc {
 	if err != nil {
 		log.Fatalf("embed dist: %v", err)
 	}
-	fileServer := http.FileServer(http.FS(sub))
-
-	return func(w http.ResponseWriter, r *http.Request) {
-		if !strings.HasPrefix(r.URL.Path, "/api/") {
-			r.URL.Path = strings.TrimSuffix(r.URL.Path, "/")
-		}
-		path := strings.TrimPrefix(r.URL.Path, "/")
-		if path == "" {
-			path = "index.html"
-		}
-		// Нет такого файла — отдаём index.html (SPA-роутинг)
-		if _, err := fs.Stat(sub, path); err != nil {
-			data, rerr := fs.ReadFile(sub, "index.html")
-			if rerr != nil {
-				http.Error(w, "Frontend is not built: run `npm run build` in frontend/", http.StatusNotFound)
-				return
-			}
-			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			w.Write(data)
-			return
-		}
-		fileServer.ServeHTTP(w, r)
-	}
+	return http.FileServerFS(sub).ServeHTTP
 }
 
 // --- Утилиты ---

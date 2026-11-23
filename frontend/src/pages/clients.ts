@@ -31,7 +31,7 @@ export function renderClients(container: HTMLElement): () => void {
     try {
       const [data, config] = await Promise.all([api.clients(), api.inboundSummary()])
       if (disposed) return
-      inbounds = config.inbounds.filter((inbound) => inbound.protocol === 'vless')
+      inbounds = config.inbounds.filter((inbound) => inbound.protocol === 'vless' || (inbound.protocol === 'hysteria' && inbound.panelManaged))
       domain = config.domain
       ready = domain !== '' && inbounds.length > 0
       clients = data.clients

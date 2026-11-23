@@ -88,7 +88,7 @@ func (m *Manager) Status() Status {
 		status.State = "online"
 	case m.lastErr != nil:
 		status.Error = m.lastErr.Error()
-	case !m.state.Configuration.ready():
+	case !m.state.ready():
 		status.State = "unconfigured"
 	}
 	return status
@@ -129,7 +129,7 @@ func (m *Manager) reconcile() error {
 		m.stop()
 		return err
 	}
-	if !m.state.Configuration.ready() {
+	if !m.state.ready() {
 		m.stop()
 		_ = m.findBinary()
 		return nil
@@ -167,7 +167,7 @@ func (m *Manager) commit(next state, validate bool) error {
 	if next.Domain == "" && len(next.Clients) > 0 {
 		return errors.New("configure the panel domain before managing clients")
 	}
-	ready := next.Configuration.ready()
+	ready := next.ready()
 	if ready && (validate || m.core != nil) {
 		if err := m.findBinary(); err != nil {
 			return err
@@ -206,7 +206,7 @@ func (m *Manager) commit(next state, validate bool) error {
 
 func (m *Manager) rollback() {
 	m.stop()
-	if m.state.Configuration.ready() {
+	if m.state.ready() {
 		m.lastErr = m.start(m.state)
 	}
 }

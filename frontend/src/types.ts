@@ -45,10 +45,12 @@ export interface PanelSettingsInput {
   domain: string
   certificate_path: string
   private_key_path: string
+  rotate_uid: boolean
   direct_https: boolean
 }
 
 export interface Inbound {
+  panelManaged?: boolean
   port: number
   protocol: string
   tag: string

@@ -100,8 +100,11 @@ func (s *Server) handleSubscription(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		httpError(w, http.StatusServiceUnavailable, "subscription temporarily unavailable")
 	case len(links) == 0:
-		httpError(w, http.StatusNotFound, "no compatible VLESS XHTTP REALITY inbound")
+		httpError(w, http.StatusNotFound, "no configured inbound available for this subscription")
 	default:
+		if s.xray.PanelSettings().RotateUID {
+			w.Header().Set("Profile-Update-Interval", "1")
+		}
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		_, _ = io.WriteString(w, base64.StdEncoding.EncodeToString([]byte(strings.Join(links, "\n"))))
 	}

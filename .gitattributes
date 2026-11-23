@@ -1,1 +1,2 @@
 /deploy/install.sh text eol=lf
+/deploy/uninstall.sh text eol=lf

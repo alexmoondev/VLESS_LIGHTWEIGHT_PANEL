@@ -72,12 +72,15 @@ func (c Client) active(now time.Time) bool {
 }
 
 type state struct {
+	TemplateVersion int    `json:"template_version"`
+	RotationKey     string `json:"rotation_key,omitempty"`
 	Configuration
 	PanelTLS
 	Clients []Client `json:"clients"`
 }
 
 type PanelTLS struct {
+	RotateUID       bool   `json:"rotate_uid"`
 	CertificatePath string `json:"certificate_path"`
 	PrivateKeyPath  string `json:"private_key_path"`
 	DirectHTTPS     bool   `json:"direct_https"`
@@ -95,6 +98,24 @@ func newState(path, domain string) (state, error) {
 		if err := json.Unmarshal(raw, &data); err != nil {
 			return state{}, fmt.Errorf("read panel state: %w", err)
 		}
+		migrated := data.TemplateVersion == 0
+		if migrated {
+			root, list, err := parseConfig(data.Config)
+			if err != nil {
+				return state{}, err
+			}
+			exists := slices.ContainsFunc(list, func(in object) bool {
+				return stringValue(in["protocol"]) == "hysteria" || stringValue(in["tag"]) == "HYSTERIA2_TLS"
+			})
+			if !exists {
+				put(root, "inbounds", append(list, readObject(json.RawMessage(hysteriaTemplate))))
+				data.Config, err = json.Marshal(root)
+				if err != nil {
+					return state{}, err
+				}
+			}
+			data.TemplateVersion = 1
+		}
 		oldDomain := data.Domain
 		if data.Domain == "" && domain != "" {
 			data.Domain = domain
@@ -106,7 +127,7 @@ func newState(path, domain string) (state, error) {
 		if _, err := validateConfiguration(&data.Configuration); err != nil {
 			return state{}, fmt.Errorf("read panel state: %w", err)
 		}
-		if data.Domain != oldDomain {
+		if migrated || data.Domain != oldDomain {
 			return data, save(path, data)
 		}
 		return data, nil
@@ -125,7 +146,7 @@ func newState(path, domain string) (state, error) {
 	if _, err := validateConfiguration(&cfg); err != nil {
 		return state{}, err
 	}
-	data = state{Configuration: cfg, Clients: []Client{}}
+	data = state{TemplateVersion: 1, Configuration: cfg, Clients: []Client{}}
 	return data, save(path, data)
 }
 
@@ -173,7 +194,7 @@ func validateClient(cfg Configuration, input *ClientInput) error {
 		input.ExpiresAt = &value
 	}
 	if len(input.Inbounds) == 0 {
-		return errors.New("assign at least one VLESS inbound")
+		return errors.New("assign at least one managed inbound")
 	}
 	_, inbounds, err := parseConfig(cfg.Config)
 	if err != nil {
@@ -181,13 +202,13 @@ func validateClient(cfg Configuration, input *ClientInput) error {
 	}
 	tags := make(map[string]bool, len(inbounds))
 	for _, in := range inbounds {
-		if stringValue(in["protocol"]) == "vless" {
+		if proto := stringValue(in["protocol"]); proto == "vless" || managedHysteria(in) {
 			tags[stringValue(in["tag"])] = true
 		}
 	}
 	for _, tag := range input.Inbounds {
 		if !tags[tag] {
-			return fmt.Errorf("unknown VLESS inbound: %s", tag)
+			return fmt.Errorf("unknown managed inbound: %s", tag)
 		}
 		delete(tags, tag)
 	}
@@ -223,6 +244,18 @@ func (m *Manager) SetPanelSettings(settings PanelSettings) error {
 	next := m.state
 	next.Domain = domain
 	next.PanelTLS = settings.PanelTLS
+	if next.RotateUID && (!m.state.RotateUID || next.RotationKey == "") {
+		next.RotationKey = randomHex(32)
+	}
+	if m.core != nil {
+		if err := m.refresh(false); err != nil {
+			return err
+		}
+		next.Clients = m.state.Clients
+	}
+	if m.core != nil || next.ready() {
+		return m.commit(next, true)
+	}
 	if err := save(m.path, next); err != nil {
 		return fmt.Errorf("save panel settings: %w", err)
 	}
@@ -348,7 +381,7 @@ func (m *Manager) Subscription(token, hwid string) ([]string, error) {
 		return nil, ErrAccess
 	}
 	if client.HWIDLimit == 0 {
-		return proxyLinks(m.state.Configuration, client, client.ID)
+		return proxyLinks(m.state, client, client.ID)
 	}
 	hwid = strings.TrimSpace(hwid)
 	if hwid == "" || len(hwid) > 512 {
@@ -358,14 +391,14 @@ func (m *Manager) Subscription(token, hwid string) ([]string, error) {
 	hash := hex.EncodeToString(sum[:])
 	for _, d := range client.Devices {
 		if d.Hash == hash {
-			return proxyLinks(m.state.Configuration, client, d.ID)
+			return proxyLinks(m.state, client, d.ID)
 		}
 	}
 	if len(client.Devices) >= client.HWIDLimit {
 		return nil, ErrAccess
 	}
 	id := randomUUID()
-	links, err := proxyLinks(m.state.Configuration, client, id)
+	links, err := proxyLinks(m.state, client, id)
 	if err != nil || len(links) == 0 {
 		return links, err
 	}

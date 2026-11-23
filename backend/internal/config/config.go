@@ -38,7 +38,7 @@ type Config struct {
 
 func defaults() Config {
 	return Config{
-		Listen:               "127.0.0.1:8080",
+		Listen:               "127.0.0.1:61337",
 		AdminUsername:        "admin",
 		SessionTTLHours:      24,
 		DefaultAdminPassword: "admin123",
