@@ -73,10 +73,14 @@ async function render(): Promise<void> {
     return
   }
 
-  const renderPage = pages[path] ?? renderDashboard
+  const [page, query] = path.split('?', 2)
+  const nodeId = new URLSearchParams(query).get('node') ?? undefined
+  const renderPage = page === '/inbounds'
+    ? (el: HTMLElement) => renderInbounds(el, nodeId)
+    : pages[page] ?? renderDashboard
   app.className = ''
   app.innerHTML = ''
-  const shell = buildShell(app, path, username || 'admin')
+  const shell = buildShell(app, page, username || 'admin')
   const pageCleanup = renderPage(shell.content)
   cleanup = () => {
     shell.destroy()

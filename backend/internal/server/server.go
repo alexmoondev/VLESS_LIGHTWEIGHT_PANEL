@@ -35,6 +35,7 @@ type Server struct {
 	stats         *stats.Collector
 	mux           *http.ServeMux
 	xray          *standalone.Manager
+	remotes       *remoteNodes
 	ipGeo         geoResolver
 	credentialsMu sync.Mutex
 	tlsConfig     *tls.Config
@@ -51,9 +52,10 @@ func New(cfg *config.Config, dist embed.FS) (*Server, error) {
 	}
 	s := &Server{
 		cfg: cfg, restart: make(chan struct{}),
-		auth:  auth.NewManager(cfg.AdminUsername, cfg.AdminPasswordHash, cfg.AdminPasswordEnv, cfg.SessionSecret, time.Duration(cfg.SessionTTLHours)*time.Hour, cfg.SecureCookies),
-		stats: stats.NewCollector(),
-		xray:  xray,
+		auth:    auth.NewManager(cfg.AdminUsername, cfg.AdminPasswordHash, cfg.AdminPasswordEnv, cfg.SessionSecret, time.Duration(cfg.SessionTTLHours)*time.Hour, cfg.SecureCookies),
+		stats:   stats.NewCollector(),
+		xray:    xray,
+		remotes: newRemoteNodes(),
 	}
 	panel := xray.PanelSettings()
 	if (cfg.SecureCookies || panel.DirectHTTPS) && (cfg.UsesDefaultPassword() || s.auth.VerifyPassword("admin123")) {
@@ -79,6 +81,11 @@ func (s *Server) Run(ctx context.Context) error {
 	runCtx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go s.stats.Run(runCtx)
+	nodesDone := make(chan struct{})
+	go func() {
+		defer close(nodesDone)
+		s.runRemoteNodes(runCtx)
+	}()
 	coreDone := make(chan struct{})
 	go func() {
 		defer close(coreDone)
@@ -118,6 +125,7 @@ func (s *Server) Run(ctx context.Context) error {
 	<-shutdownDone
 	cancel()
 	<-coreDone
+	<-nodesDone
 	if errors.Is(err, http.ErrServerClosed) {
 		select {
 		case <-s.restart:
@@ -145,6 +153,10 @@ func (s *Server) routes(dist embed.FS) {
 	mux.HandleFunc("GET /api/stats/system", s.auth.Require(s.handleStats))
 
 	mux.HandleFunc("GET /api/nodes", s.auth.Require(s.handleNodes))
+	mux.HandleFunc("POST /api/nodes", s.auth.Require(s.handleAddNode))
+	mux.HandleFunc("DELETE /api/nodes/{id}", s.auth.Require(s.handleRemoveNode))
+	mux.HandleFunc("GET /api/nodes/{id}/inbounds", s.auth.Require(s.handleNodeConfiguration))
+	mux.HandleFunc("PUT /api/nodes/{id}/inbounds", s.auth.Require(s.handleNodeConfiguration))
 	mux.HandleFunc("GET /api/inbounds", s.auth.Require(s.handleInbounds))
 	mux.HandleFunc("PUT /api/inbounds", s.auth.Require(s.handleSetInbounds))
 	mux.HandleFunc("POST /api/inbounds/reality", s.auth.Require(s.handleRealityKeys))
@@ -265,7 +277,18 @@ func (s *Server) handleNodes(w http.ResponseWriter, r *http.Request) {
 		"cpu_cores": snap.CPUCores,
 		"os":        snap.OSName,
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"nodes": []any{node}})
+	nodes := []any{node}
+	for _, remote := range s.xray.Nodes() {
+		status := standalone.Status{State: "unconfigured"}
+		if value, ok := s.remotes.health.Load(remote.ID); ok {
+			status = value.(standalone.Status)
+		}
+		nodes = append(nodes, map[string]any{
+			"id": remote.ID, "name": remote.Name, "type": "remote", "host": remote.Origin,
+			"status": status.State, "error": status.Error, "inbound_count": len(remote.Catalog),
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"nodes": nodes})
 }
 
 func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {

@@ -34,6 +34,7 @@ export interface NodeInfo {
   cpu_model?: string
   cpu_cores?: number
   os?: string
+  inbound_count?: number
 }
 
 export interface PanelSettings {
@@ -54,6 +55,11 @@ export interface Inbound {
   port: number
   protocol: string
   tag: string
+}
+
+export interface InboundChoice extends Inbound {
+  key: string
+  node_name?: string
 }
 
 export interface CoreStatus {

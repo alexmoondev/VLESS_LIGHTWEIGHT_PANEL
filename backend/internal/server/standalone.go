@@ -1,12 +1,14 @@
 package server
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	"vlesspanel/backend/internal/standalone"
 )
@@ -21,7 +23,9 @@ func (s *Server) handleInbounds(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.URL.Query().Has("summary") {
-		writeJSON(w, http.StatusOK, map[string]any{"domain": cfg.Domain, "inbounds": list.Inbounds})
+		writeJSON(w, http.StatusOK, map[string]any{
+			"domain": cfg.Domain, "inbounds": list.Inbounds, "choices": s.xray.InboundChoices(list.Inbounds),
+		})
 		return
 	}
 	writeJSON(w, http.StatusOK, struct {
@@ -93,6 +97,7 @@ func (s *Server) clientResult(w http.ResponseWriter, r *http.Request, err error)
 	case err != nil:
 		httpError(w, http.StatusBadRequest, err.Error())
 	default:
+		s.remotes.notify()
 		s.handleClients(w, r)
 	}
 }
@@ -105,13 +110,22 @@ func (s *Server) handleSubscription(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
-	links, err := s.xray.Subscription(r.PathValue("token"), r.Header.Get("X-HWID"))
+	subscription, err := s.xray.CombinedSubscription(r.PathValue("token"), r.Header.Get("X-HWID"))
+	links := subscription.Links
+	remoteFailed := false
+	if err == nil && len(subscription.Nodes) > 0 {
+		ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
+		defer cancel()
+		remoteLinks, failed := s.syncNodes(ctx, subscription.Nodes, subscription.ClientID, subscription.DeviceID)
+		links = append(links, remoteLinks...)
+		remoteFailed = failed
+	}
 	switch {
 	case errors.Is(err, standalone.ErrNotFound):
 		httpError(w, http.StatusNotFound, "subscription not found")
 	case errors.Is(err, standalone.ErrAccess), errors.Is(err, standalone.ErrHWID):
 		httpError(w, http.StatusForbidden, err.Error())
-	case err != nil:
+	case err != nil || (remoteFailed && len(links) == 0):
 		httpError(w, http.StatusServiceUnavailable, "subscription temporarily unavailable")
 	case len(links) == 0:
 		httpError(w, http.StatusNotFound, "no configured inbound available for this subscription")

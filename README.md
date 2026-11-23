@@ -1,6 +1,6 @@
 # EZ-X Panel
 
-Легковесная панель для одной локальной ноды Xray Core. Веб-интерфейс на TypeScript и Vite встроен в Go-бинарник. Панель запускает установленный Xray как дочерний процесс. Отдельная БД и Node.js на VPS не требуются.
+Легковесная панель для Xray Core с поддержкой локальных и удалённых нод. Веб-интерфейс на TypeScript и Vite встроен в Go-бинарник. Панель и агенты нод запускают Xray как дочерний процесс. Отдельная БД и Node.js на VPS не требуются.
 
 ## Возможности
 
@@ -28,9 +28,11 @@ CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o ez-x ./cmd/server
 
 ## Linux VPS
 
+В [пошаговой инструкции](node/README.md) описаны клонирование публичного и приватного репозитория, установка основной панели и подключение удалённой ноды к общей подписке.
+
 ### Установка по SSH
 
-Скопируйте репозиторий на чистый Debian или Ubuntu VPS (amd64 или arm64, systemd, публичный IPv4). Во внешнем firewall VPS разрешите входящие TCP-подключения на порт SSH и порты `80` и `443`. Запустите из корня репозитория в интерактивном SSH-сеансе.
+Клонируйте репозиторий на чистый Debian или Ubuntu VPS (amd64 или arm64, systemd, публичный IPv4). Во внешнем firewall VPS разрешите входящие TCP-подключения на порт SSH и порты `80` и `443`. Запустите из корня репозитория в интерактивном SSH-сеансе.
 
 ```bash
 sudo --preserve-env=SSH_CONNECTION bash deploy/install.sh
@@ -149,6 +151,8 @@ sudo bash deploy/uninstall.sh
 | GET | `/api/health` | Доступность HTTP-панели |
 | POST | `/api/auth/login`, `/api/auth/logout`, `/api/auth/credentials` | Сессия и учётные данные |
 | GET | `/api/auth/me`, `/api/stats/system`, `/api/nodes` | Профиль и статус |
+| POST, DELETE | `/api/nodes`, `/api/nodes/{id}` | Добавление и удаление удалённой ноды |
+| GET, PUT | `/api/nodes/{id}/inbounds` | Чтение и сохранение конфигурации Xray на ноде |
 | GET | `/api/dashboard/ips?client={id}` | IP, счётчики и группы выбранного клиента |
 | POST, PUT | `/api/dashboard/ips/{id}/geo`, `/api/dashboard/ips/{id}/block` | Сканирование GEO и блокировка подтверждённых адресов |
 | POST | `/api/settings/restart` | Перезапуск панели и Xray |

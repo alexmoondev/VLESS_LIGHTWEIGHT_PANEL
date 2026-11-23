@@ -1,6 +1,6 @@
 import { api } from '../api'
 import { i18n } from '../i18n'
-import type { Client, ClientInput, ClientSnapshot, Inbound } from '../types'
+import type { Client, ClientInput, ClientSnapshot, InboundChoice } from '../types'
 import { $, esc, fmtBytes } from '../util'
 
 const tr = (key: string) => esc(i18n.t('standalone.' + key))
@@ -22,7 +22,7 @@ export function renderClients(container: HTMLElement): () => void {
   let clients: Client[] = []
   let blockedIPs: string[] = []
   let descending = true
-  let inbounds: Inbound[] = []
+  let inbounds: InboundChoice[] = []
   let domain = ''
   let disposed = false
   let busy = false
@@ -33,13 +33,9 @@ export function renderClients(container: HTMLElement): () => void {
     try {
       const [data, config] = await Promise.all([api.clients(), api.inboundSummary()])
       if (disposed) return
-      inbounds = config.inbounds.filter((inbound) => inbound.protocol === 'vless' || (inbound.protocol === 'hysteria' && inbound.panelManaged))
-      domain = config.domain
-      ready = domain !== '' && inbounds.length > 0
+      updateInbounds(config)
       clients = data.clients
       blockedIPs = data.blocked_ips
-      showMessage(domain === '' ? i18n.t('standalone.domainHint')
-        : inbounds.length === 0 ? i18n.t('standalone.noInbounds') : '')
       renderList()
       timer = window.setInterval(refresh, 10000)
     } catch (error) {
@@ -50,9 +46,10 @@ export function renderClients(container: HTMLElement): () => void {
   const refresh = async () => {
     if (disposed || busy || dialog.open || document.hidden || listEditing()) return
     try {
-      const data = await api.clients()
+      const [data, config] = await Promise.all([api.clients(), api.inboundSummary()])
       if (disposed || dialog.open || busy || listEditing()) return
-      if (JSON.stringify(data.clients) !== JSON.stringify(clients)
+      const inboundsChanged = updateInbounds(config)
+      if (inboundsChanged || JSON.stringify(data.clients) !== JSON.stringify(clients)
         || JSON.stringify(data.blocked_ips) !== JSON.stringify(blockedIPs)) {
         clients = data.clients
         blockedIPs = data.blocked_ips
@@ -63,6 +60,17 @@ export function renderClients(container: HTMLElement): () => void {
     }
   }
 
+  function updateInbounds(config: { domain: string; choices: InboundChoice[] }): boolean {
+    const managed = config.choices.filter((inbound) =>
+      inbound.protocol === 'vless' || (inbound.protocol === 'hysteria' && inbound.panelManaged))
+    const changed = config.domain !== domain || JSON.stringify(managed) !== JSON.stringify(inbounds)
+    inbounds = managed
+    domain = config.domain
+    ready = inbounds.length > 0
+    showMessage(ready ? '' : i18n.t(domain === '' ? 'standalone.domainHint' : 'standalone.noInbounds'))
+    return changed
+  }
+
   function listEditing(): boolean {
     return list.contains(document.activeElement) && !document.activeElement?.hasAttribute('data-sort')
   }
@@ -71,6 +79,11 @@ export function renderClients(container: HTMLElement): () => void {
     node.textContent = text
     node.hidden = text === ''
     node.className = failed ? 'standalone-error' : 'muted'
+  }
+
+  function inboundName(key: string): string {
+    const inbound = inbounds.find((item) => item.key === key)
+    return inbound ? [inbound.node_name, inbound.tag].filter(Boolean).join(' · ') : key
   }
 
   function renderList(): void {
@@ -123,7 +136,7 @@ export function renderClients(container: HTMLElement): () => void {
         <td>${client.ip_limit || '∞'}</td>
         <td>${client.hwid_limit ? client.device_count + ' / ' + client.hwid_limit : '∞'}</td>
         <td>${dateLabel(client.expires_at)}</td>
-        <td>${client.inbounds.map((tag) => `<code>${esc(tag)}</code>`).join('<br>')}</td>
+        <td>${client.inbounds.map((tag) => `<code>${esc(inboundName(tag))}</code>`).join('<br>')}</td>
         <td><div class="standalone-actions">
           <button class="btn small" type="button" data-action="copy">${tr('copy')}</button>
           <button class="btn ghost small" type="button" data-action="edit">${tr('edit')}</button>
@@ -150,9 +163,9 @@ export function renderClients(container: HTMLElement): () => void {
         <p class="muted small">${tr('limitsHint')}</p>
         <fieldset class="standalone-bindings"><legend>${tr('bindings')}</legend>
           ${inbounds.map((inbound) => `<label>
-            <input type="checkbox" name="inbounds" value="${esc(inbound.tag)}"
-              ${(client ? client.inbounds.includes(inbound.tag) : inbounds.length === 1) ? 'checked' : ''}>
-            <span>${esc(inbound.tag)} · ${inbound.port}</span>
+            <input type="checkbox" name="inbounds" value="${esc(inbound.key)}"
+              ${(client ? client.inbounds.includes(inbound.key) : inbounds.length === 1) ? 'checked' : ''}>
+            <span>${esc(inboundName(inbound.key))} · ${inbound.port}</span>
           </label>`).join('')}
         </fieldset>
         <div class="standalone-toolbar">

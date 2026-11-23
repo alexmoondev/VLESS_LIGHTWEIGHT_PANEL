@@ -137,9 +137,15 @@ export const en: Dict = {
     host: 'Host',
     type: 'Type',
     os: 'OS',
-    banner:
-      'The panel runs in Standalone mode: the Xray node is deployed on the same server as the panel. Multi-node support is coming later.',
-    comingSoon: 'Adding extra nodes — coming soon',
+    add: 'Add node',
+    name: 'Name',
+    origin: 'HTTPS API address',
+    token: 'Node token',
+    remote: 'Remote node',
+    remoteInbounds: 'Remote node inbounds',
+    inboundCount: 'Subscription inbounds',
+    remove: 'Remove node',
+    confirmRemove: 'Remove this node from the panel?',
   },
   common: {
     logout: 'Log out',

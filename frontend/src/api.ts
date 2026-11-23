@@ -1,4 +1,6 @@
-import type { ClientInput, ClientSnapshot, Inbound, InboundResponse, IPDashboard, IPGroup, PanelSettings, PanelSettingsInput, XrayConfiguration } from './types'
+import type { ClientInput, ClientSnapshot, InboundChoice, InboundResponse, IPDashboard, IPGroup, NodeInfo, PanelSettings, PanelSettingsInput, XrayConfiguration } from './types'
+
+const inboundPath = (nodeId?: string) => nodeId ? '/api/nodes/' + encodeURIComponent(nodeId) + '/inbounds' : '/api/inbounds'
 
 // Мини-клиент API. Все запросы идут с cookie-сессией (same-origin).
 // При 401 broadcast события, на которое подписан роутер.
@@ -56,11 +58,15 @@ export const api = {
 
   stats: () => request<import('./types').StatsSnapshot>('/api/stats/system'),
 
-  nodes: () => request<{ nodes: import('./types').NodeInfo[] }>('/api/nodes'),
+  nodes: () => request<{ nodes: NodeInfo[] }>('/api/nodes'),
+  addNode: (name: string, origin: string, token: string) => request<{ nodes: NodeInfo[] }>('/api/nodes', {
+    method: 'POST', body: JSON.stringify({ name, origin, token }),
+  }),
+  removeNode: (id: string) => request<{ nodes: NodeInfo[] }>('/api/nodes/' + encodeURIComponent(id), { method: 'DELETE' }),
 
-  inbounds: () => request<InboundResponse>('/api/inbounds'),
-  inboundSummary: () => request<{ domain: string; inbounds: Inbound[] }>('/api/inbounds?summary'),
-  saveInbounds: (config: XrayConfiguration) => request<InboundResponse>('/api/inbounds', {
+  inbounds: (nodeId?: string) => request<InboundResponse>(inboundPath(nodeId)),
+  inboundSummary: () => request<{ domain: string; choices: InboundChoice[] }>('/api/inbounds?summary'),
+  saveInbounds: (config: XrayConfiguration, nodeId?: string) => request<InboundResponse>(inboundPath(nodeId), {
     method: 'PUT', body: JSON.stringify(config),
   }),
   realityKeys: () => request<{ private_key: string; short_id: string }>('/api/inbounds/reality', { method: 'POST' }),

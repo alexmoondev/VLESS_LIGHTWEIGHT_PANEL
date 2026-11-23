@@ -10,6 +10,7 @@ backend/web/dist/*
 config.json
 backend/config.json
 panel-state.json
+node-state.json
 .panel-state-*
 .panel-config-*
 backend/ez-x

@@ -1,3 +1,5 @@
 /deploy/install.sh text eol=lf
 /deploy/uninstall.sh text eol=lf
 /deploy/certbot-deploy.sh text eol=lf
+/node/install.sh text eol=lf
+/node/ez-x-node.service text eol=lf

@@ -168,8 +168,14 @@ func (m *Manager) findBinary() error {
 }
 
 func (m *Manager) commit(next state, validate bool) error {
-	if next.Domain == "" && len(next.Clients) > 0 {
-		return errors.New("configure the panel domain before managing clients")
+	if next.Domain == "" {
+		for _, client := range next.Clients {
+			for _, tag := range client.Inbounds {
+				if !strings.HasPrefix(tag, nodeInboundPrefix) {
+					return errors.New("configure the panel domain before assigning local inbounds")
+				}
+			}
+		}
 	}
 	ready := next.ready()
 	if ready && (validate || m.core != nil) {

@@ -8,16 +8,19 @@ const tr = (key: string) => esc(i18n.t('standalone.' + key))
 const fingerprints = ['chrome', 'firefox', 'safari', 'ios', 'android', 'edge', '360', 'qq', 'random', 'randomized']
 const modes = ['auto', 'packet-up', 'stream-up', 'stream-one']
 
-export function renderInbounds(container: HTMLElement): () => void {
+export function renderInbounds(container: HTMLElement, nodeId?: string): () => void {
   container.innerHTML = `
-    <header class="page-header"><h1>${esc(i18n.t('inbounds.title'))}</h1></header>
+    <header class="page-header standalone-toolbar">
+      <h1>${esc(i18n.t(nodeId ? 'nodes.remoteInbounds' : 'inbounds.title'))}</h1>
+      ${nodeId ? `<a class="btn ghost" href="#/nodes">${esc(i18n.t('nodes.title'))}</a>` : ''}
+    </header>
     <div data-content class="muted">${esc(i18n.t('common.loading'))}</div>`
   const content = $('[data-content]', container)
   let disposed = false
   let editor: ReturnType<typeof editJSON> | undefined
   let editorRequest = 0
 
-  void api.inbounds().then((data) => {
+  void api.inbounds(nodeId).then((data) => {
     if (!disposed) mount(data)
   }).catch((error: Error) => {
     content.textContent = error.message
@@ -259,7 +262,7 @@ export function renderInbounds(container: HTMLElement): () => void {
       try {
         if (raw) readJSON()
         else readForm()
-        data = await api.saveInbounds({ config: data.config, profiles: data.profiles })
+        data = await api.saveInbounds({ config: data.config, profiles: data.profiles }, nodeId)
         if (disposed) return
         editor?.destroy()
         editor = undefined

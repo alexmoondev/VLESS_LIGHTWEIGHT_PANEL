@@ -177,7 +177,7 @@ func (data state) ready() bool {
 			continue
 		}
 		if managedHysteria(in) {
-			if data.CertificatePath == "" || data.PrivateKeyPath == "" {
+			if data.CertificatePath == "" || data.PrivateKeyPath == "" || (data.replica && !time.Now().Before(data.leaseUntil)) {
 				continue
 			}
 			now := time.Now()
@@ -340,7 +340,7 @@ func runtimeConfig(data state, apiAddr string, now time.Time) ([]byte, error) {
 	}
 	bindings := make(map[string][]entry)
 	for _, client := range data.Clients {
-		if !client.active(now) {
+		if !client.active(now) || (data.replica && !now.Before(data.leaseUntil)) {
 			continue
 		}
 		for _, tag := range client.Inbounds {

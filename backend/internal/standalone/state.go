@@ -44,6 +44,7 @@ type Client struct {
 	BlockedUntil time.Time `json:"blocked_until,omitzero"`
 	Devices      []device  `json:"devices,omitempty"`
 	ObservedIPs  []string  `json:"observed_ips,omitempty"`
+	TrafficReset string    `json:"traffic_reset,omitempty"`
 }
 
 type ClientView struct {
@@ -60,7 +61,7 @@ type ClientView struct {
 
 func (c Client) status(now time.Time) string {
 	switch {
-	case c.ExpiresAt != nil && !now.Before(*c.ExpiresAt):
+	case c.expired(now):
 		return "expired"
 	case c.TrafficLimit > 0 && c.Traffic >= c.TrafficLimit:
 		return "traffic_limit"
@@ -75,6 +76,10 @@ func (c Client) active(now time.Time) bool {
 	return c.status(now) == "active"
 }
 
+func (c Client) expired(now time.Time) bool {
+	return c.ExpiresAt != nil && !now.Before(*c.ExpiresAt)
+}
+
 type state struct {
 	TemplateVersion int    `json:"template_version"`
 	RotationKey     string `json:"rotation_key,omitempty"`
@@ -82,6 +87,9 @@ type state struct {
 	PanelTLS
 	Clients    []Client `json:"clients"`
 	BlockedIPs []string `json:"blocked_ips,omitempty"`
+	Nodes      []Node   `json:"nodes,omitempty"`
+	replica    bool
+	leaseUntil time.Time
 }
 
 type PanelTLS struct {
@@ -186,7 +194,7 @@ func cloneState(data state) state {
 	return data
 }
 
-func validateClient(cfg Configuration, input *ClientInput) error {
+func validateClient(cfg Configuration, nodes []Node, input *ClientInput) error {
 	input.Name = strings.TrimSpace(input.Name)
 	if input.Name == "" || len(input.Name) > 128 {
 		return errors.New("username must be between 1 and 128 bytes")
@@ -209,6 +217,11 @@ func validateClient(cfg Configuration, input *ClientInput) error {
 	for _, in := range inbounds {
 		if proto := stringValue(in["protocol"]); proto == "vless" || managedHysteria(in) {
 			tags[stringValue(in["tag"])] = true
+		}
+	}
+	for _, node := range nodes {
+		for tag := range node.Catalog {
+			tags[nodeInboundKey(node.ID, tag)] = true
 		}
 	}
 	for _, tag := range input.Inbounds {
@@ -277,7 +290,17 @@ func (m *Manager) SetConfiguration(cfg Configuration) error {
 	}
 	for _, c := range m.state.Clients {
 		input := c.ClientInput
-		if err := validateClient(cfg, &input); err != nil {
+		if !m.state.replica {
+			input.Inbounds = slices.DeleteFunc(slices.Clone(input.Inbounds), func(key string) bool {
+				return slices.ContainsFunc(m.state.Nodes, func(node Node) bool {
+					return strings.HasPrefix(key, nodeInboundKey(node.ID, ""))
+				})
+			})
+			if len(input.Inbounds) == 0 {
+				continue
+			}
+		}
+		if err := validateClient(cfg, nil, &input); err != nil {
 			return fmt.Errorf("%s: %w", c.Name, err)
 		}
 	}
@@ -343,7 +366,7 @@ func (m *Manager) SetIPBlocked(address string, blocked bool) error {
 func (m *Manager) SaveClient(id string, input ClientInput) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if err := validateClient(m.state.Configuration, &input); err != nil {
+	if err := validateClient(m.state.Configuration, m.state.Nodes, &input); err != nil {
 		return err
 	}
 	if err := m.refresh(false); err != nil {
@@ -400,6 +423,7 @@ func (m *Manager) ChangeClient(id, action string) error {
 		next.Clients = slices.Delete(next.Clients, index, index+1)
 	case "traffic":
 		client.Traffic = 0
+		client.TrafficReset = randomHex(16)
 		if client.ResetDays > 0 {
 			client.ResetAt = time.Now().UTC().AddDate(0, 0, client.ResetDays)
 		}
@@ -412,50 +436,83 @@ func (m *Manager) ChangeClient(id, action string) error {
 }
 
 func (m *Manager) Subscription(token, hwid string) ([]string, error) {
+	sub, err := m.CombinedSubscription(token, hwid)
+	return sub.Links, err
+}
+
+type Subscription struct {
+	Links    []string
+	Nodes    []Node
+	ClientID string
+	DeviceID string
+}
+
+func (m *Manager) CombinedSubscription(token, hwid string) (Subscription, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	index := slices.IndexFunc(m.state.Clients, func(c Client) bool { return c.Token == token })
 	if index < 0 {
-		return nil, ErrNotFound
+		return Subscription{}, ErrNotFound
 	}
 	client := m.state.Clients[index]
-	if m.state.Domain == "" || !client.active(time.Now()) {
-		return nil, ErrAccess
+	result := Subscription{ClientID: client.ID}
+	for _, node := range m.state.Nodes {
+		if len(node.assigned(client.Inbounds)) > 0 {
+			result.Nodes = append(result.Nodes, node)
+		}
+	}
+	allowed := func(c Client) bool {
+		now := time.Now()
+		return !c.expired(now) && (len(result.Nodes) > 0 || (m.state.Domain != "" && c.active(now)))
+	}
+	if !allowed(client) {
+		return Subscription{}, ErrAccess
+	}
+	linksFor := func(id string) (Subscription, error) {
+		result.DeviceID = id
+		if m.state.Domain == "" || !client.active(time.Now()) {
+			result.Links = nil
+			return result, nil
+		}
+		var err error
+		result.Links, err = proxyLinksAt(m.state, client, id, m.credentialTime())
+		return result, err
 	}
 	if client.HWIDLimit == 0 {
-		return proxyLinksAt(m.state, client, client.ID, m.credentialTime())
+		return linksFor(client.ID)
 	}
 	hwid = strings.TrimSpace(hwid)
 	if hwid == "" || len(hwid) > 512 {
-		return nil, ErrHWID
+		return Subscription{}, ErrHWID
 	}
 	sum := sha256.Sum256([]byte(hwid))
 	hash := hex.EncodeToString(sum[:])
 	for _, d := range client.Devices {
 		if d.Hash == hash {
-			return proxyLinksAt(m.state, client, d.ID, m.credentialTime())
+			return linksFor(d.ID)
 		}
 	}
 	if len(client.Devices) >= client.HWIDLimit {
-		return nil, ErrAccess
+		return Subscription{}, ErrAccess
 	}
 	id := randomUUID()
-	links, err := proxyLinksAt(m.state, client, id, m.credentialTime())
-	if err != nil || len(links) == 0 {
-		return links, err
+	result, err := linksFor(id)
+	if err != nil || (len(result.Links) == 0 && len(result.Nodes) == 0) {
+		return result, err
 	}
 	if err := m.refresh(false); err != nil {
-		return nil, err
+		return Subscription{}, err
 	}
 	next := cloneState(m.state)
-	if !next.Clients[index].active(time.Now()) {
-		return nil, ErrAccess
+	client = next.Clients[index]
+	if !allowed(client) {
+		return Subscription{}, ErrAccess
 	}
 	next.Clients[index].Devices = append(next.Clients[index].Devices, device{ID: id, Hash: hash})
 	if err := m.commit(next, false); err != nil {
-		return nil, err
+		return Subscription{}, err
 	}
-	return proxyLinksAt(m.state, client, id, m.credentialTime())
+	return linksFor(id)
 }
 
 func (m *Manager) credentialTime() time.Time {
