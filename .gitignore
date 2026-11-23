@@ -1,0 +1,16 @@
+# зависимости
+node_modules/
+frontend/node_modules/
+
+# собранный фронтенд (пересобирается через `npm run build`)
+backend/web/dist/*
+!backend/web/dist/.gitkeep
+
+# конфигурация с секретами
+config.json
+backend/config.json
+
+# временные файлы
+cookies.txt
+*.exe
+*.log

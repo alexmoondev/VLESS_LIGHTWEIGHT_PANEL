@@ -1,0 +1,114 @@
+import { api } from './api'
+import { i18n } from './i18n'
+import { buildShell } from './layout'
+import { renderLogin } from './pages/login'
+import { renderDashboard } from './pages/dashboard'
+import { renderNodes } from './pages/nodes'
+import { renderInbounds } from './pages/inbounds'
+import { renderClients } from './pages/clients'
+import { renderSettings } from './pages/settings'
+
+const app = document.getElementById('app')!
+
+type PageRender = (el: HTMLElement) => void | (() => void)
+
+const pages: Record<string, PageRender> = {
+  '/': renderDashboard,
+  '/nodes': renderNodes,
+  '/inbounds': renderInbounds,
+  '/clients': renderClients,
+  '/settings': renderSettings,
+}
+
+let authed: boolean | null = null
+let username = ''
+let cleanup: (() => void) | null = null
+let renderSeq = 0
+
+function currentPath(): string {
+  const h = location.hash.replace(/^#/, '')
+  return h === '' || !h.startsWith('/') ? '/' : h
+}
+
+export function navigate(path: string): void {
+  if (currentPath() === path) render()
+  else location.hash = '#' + path
+}
+
+async function render(): Promise<void> {
+  const seq = ++renderSeq
+  const path = currentPath()
+  cleanup?.()
+  cleanup = null
+
+  // Страница входа
+  if (path === '/login') {
+    if (authed) {
+      navigate('/')
+      return
+    }
+    app.innerHTML = ''
+    app.className = 'login-root'
+    const destroy = renderLogin(app, () => {
+      authed = true
+      navigate('/')
+    })
+    cleanup = typeof destroy === 'function' ? destroy : null
+    return
+  }
+
+  // Защищённые страницы: проверяем сессию один раз
+  if (authed === null) {
+    try {
+      const me = await api.me()
+      authed = true
+      username = me.username
+    } catch {
+      authed = false
+    }
+    if (seq !== renderSeq) return // пока проверяли — уже ушли на другой роут
+  }
+  if (!authed) {
+    navigate('/login')
+    return
+  }
+
+  const renderPage = pages[path] ?? renderDashboard
+  app.className = ''
+  app.innerHTML = ''
+  const shell = buildShell(app, path, username || 'admin')
+  const pageCleanup = renderPage(shell.content)
+  cleanup = () => {
+    shell.destroy()
+    if (typeof pageCleanup === 'function') pageCleanup()
+  }
+}
+
+// Перерисовать всё (например, при смене языка).
+export function rerender(): void {
+  render()
+}
+
+async function doLogout(): Promise<void> {
+  authed = null
+  username = ''
+  navigate('/login')
+}
+
+window.addEventListener('hashchange', render)
+window.addEventListener('i18n:change', rerender)
+window.addEventListener('auth:unauthorized', () => {
+  if (authed !== false) {
+    authed = false
+    navigate('/login')
+  }
+})
+window.addEventListener('auth:logout', doLogout)
+
+// Первый рендер
+render()
+
+// Экспортируем для страниц, которым нужно имя пользователя
+export function getUsername(): string {
+  return username || i18n.t('brand')
+}

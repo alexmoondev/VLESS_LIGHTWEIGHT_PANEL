@@ -1,0 +1,54 @@
+// Мини-клиент API. Все запросы идут с cookie-сессией (same-origin).
+// При 401 broadcast события, на которое подписан роутер.
+
+export class ApiError extends Error {
+  status: number
+  constructor(status: number, message: string) {
+    super(message)
+    this.status = status
+  }
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  let res: Response
+  try {
+    res = await fetch(path, {
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      ...init,
+    })
+  } catch {
+    throw new ApiError(0, 'network error')
+  }
+  if (res.status === 401) {
+    window.dispatchEvent(new Event('auth:unauthorized'))
+    throw new ApiError(401, 'unauthorized')
+  }
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}))
+    throw new ApiError(res.status, (body as { error?: string }).error ?? `HTTP ${res.status}`)
+  }
+  return (await res.json()) as T
+}
+
+export const api = {
+  login: (username: string, password: string) =>
+    request<{ username: string }>('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ username, password }),
+    }),
+
+  logout: () => request<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
+
+  me: () => request<{ username: string }>('/api/auth/me'),
+
+  stats: () => request<import('./types').StatsSnapshot>('/api/stats/system'),
+
+  nodes: () => request<{ nodes: import('./types').NodeInfo[] }>('/api/nodes'),
+
+  inbounds: () => request<{ inbounds: import('./types').Inbound[] }>('/api/inbounds'),
+
+  clients: () => request<{ clients: unknown[] }>('/api/clients'),
+
+  settings: () => request<import('./types').PanelSettings>('/api/settings'),
+}
