@@ -54,7 +54,21 @@ func (s *Server) handleRealityKeys(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleClients(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"clients": s.xray.Clients()})
+	clients, blocked := s.xray.ClientSnapshot()
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, map[string]any{"clients": clients, "blocked_ips": blocked})
+}
+
+func (s *Server) handleSetIPBlocked(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		IP      string `json:"ip"`
+		Blocked *bool  `json:"blocked"`
+	}
+	if err := readJSON(w, r, &input, 4096); err != nil || input.Blocked == nil {
+		httpError(w, http.StatusBadRequest, "IP address and blocked status are required")
+		return
+	}
+	s.clientResult(w, r, s.xray.SetIPBlocked(input.IP, *input.Blocked))
 }
 
 func (s *Server) handleSaveClient(w http.ResponseWriter, r *http.Request) {

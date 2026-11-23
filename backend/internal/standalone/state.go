@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"slices"
@@ -52,6 +53,7 @@ type ClientView struct {
 	Status       string    `json:"status"`
 	DeviceCount  int       `json:"device_count"`
 	Subscription string    `json:"subscription"`
+	OnlineIPs    []string  `json:"online_ips"`
 }
 
 func (c Client) status(now time.Time) string {
@@ -76,7 +78,8 @@ type state struct {
 	RotationKey     string `json:"rotation_key,omitempty"`
 	Configuration
 	PanelTLS
-	Clients []Client `json:"clients"`
+	Clients    []Client `json:"clients"`
+	BlockedIPs []string `json:"blocked_ips,omitempty"`
 }
 
 type PanelTLS struct {
@@ -244,7 +247,7 @@ func (m *Manager) SetPanelSettings(settings PanelSettings) error {
 	next := m.state
 	next.Domain = domain
 	next.PanelTLS = settings.PanelTLS
-	if next.RotateUID && (!m.state.RotateUID || next.RotationKey == "") {
+	if next.RotateUID && next.RotationKey == "" {
 		next.RotationKey = randomHex(32)
 	}
 	if m.core != nil {
@@ -285,17 +288,54 @@ func (m *Manager) SetConfiguration(cfg Configuration) error {
 }
 
 func (m *Manager) Clients() []ClientView {
+	clients, _ := m.ClientSnapshot()
+	return clients
+}
+
+func (m *Manager) ClientSnapshot() ([]ClientView, []string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	clients := make([]ClientView, 0, len(m.state.Clients))
+	now := time.Now()
+	running := m.core != nil && m.core.running()
 	for _, c := range m.state.Clients {
 		view := ClientView{
 			ClientInput: c.ClientInput, ID: c.ID, Traffic: c.Traffic, ResetAt: c.ResetAt,
-			Status: c.status(time.Now()), DeviceCount: len(c.Devices), Subscription: "/sub/" + c.Token,
+			Status: c.status(now), DeviceCount: len(c.Devices), Subscription: "/sub/" + c.Token,
+			OnlineIPs: []string{},
+		}
+		if running && view.Status == "active" {
+			view.OnlineIPs = append(view.OnlineIPs, m.onlineIPs[c.ID]...)
 		}
 		clients = append(clients, view)
 	}
-	return clients
+	return clients, append([]string{}, m.state.BlockedIPs...)
+}
+
+func (m *Manager) SetIPBlocked(address string, blocked bool) error {
+	ip := net.ParseIP(strings.TrimSpace(address))
+	if ip == nil || ip.IsUnspecified() || ip.IsMulticast() {
+		return errors.New("enter a valid IPv4 or IPv6 address")
+	}
+	address = ip.String()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	index := slices.Index(m.state.BlockedIPs, address)
+	if blocked == (index >= 0) {
+		return nil
+	}
+	if err := m.refresh(false); err != nil {
+		return err
+	}
+	next := m.state
+	next.BlockedIPs = slices.Clone(next.BlockedIPs)
+	if blocked {
+		next.BlockedIPs = append(next.BlockedIPs, address)
+		slices.Sort(next.BlockedIPs)
+	} else {
+		next.BlockedIPs = slices.Delete(next.BlockedIPs, index, index+1)
+	}
+	return m.commit(next, true)
 }
 
 func (m *Manager) SaveClient(id string, input ClientInput) error {
@@ -381,7 +421,7 @@ func (m *Manager) Subscription(token, hwid string) ([]string, error) {
 		return nil, ErrAccess
 	}
 	if client.HWIDLimit == 0 {
-		return proxyLinks(m.state, client, client.ID)
+		return proxyLinksAt(m.state, client, client.ID, m.credentialTime())
 	}
 	hwid = strings.TrimSpace(hwid)
 	if hwid == "" || len(hwid) > 512 {
@@ -391,14 +431,14 @@ func (m *Manager) Subscription(token, hwid string) ([]string, error) {
 	hash := hex.EncodeToString(sum[:])
 	for _, d := range client.Devices {
 		if d.Hash == hash {
-			return proxyLinks(m.state, client, d.ID)
+			return proxyLinksAt(m.state, client, d.ID, m.credentialTime())
 		}
 	}
 	if len(client.Devices) >= client.HWIDLimit {
 		return nil, ErrAccess
 	}
 	id := randomUUID()
-	links, err := proxyLinks(m.state, client, id)
+	links, err := proxyLinksAt(m.state, client, id, m.credentialTime())
 	if err != nil || len(links) == 0 {
 		return links, err
 	}
@@ -413,5 +453,12 @@ func (m *Manager) Subscription(token, hwid string) ([]string, error) {
 	if err := m.commit(next, false); err != nil {
 		return nil, err
 	}
-	return links, nil
+	return proxyLinksAt(m.state, client, id, m.credentialTime())
+}
+
+func (m *Manager) credentialTime() time.Time {
+	if m.core != nil && m.core.running() {
+		return m.core.credentialAt
+	}
+	return time.Now()
 }

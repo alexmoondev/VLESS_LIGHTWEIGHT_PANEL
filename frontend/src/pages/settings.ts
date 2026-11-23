@@ -46,7 +46,7 @@ export function renderSettings(container: HTMLElement): void {
           <input name="direct_https" type="checkbox">
           <span>${tr('directHTTPS')}</span>
         </label>
-        <label class="settings-checkbox"><input name="rotate_uid" type="checkbox"><span>${tr('rotateUID')}</span></label>
+        <label class="settings-checkbox"><input name="rotate_uid" type="checkbox"><span><strong class="pill err">DANGER</strong> ${tr('rotateUID')}</span></label>
         <p class="muted small">${tr('tlsHint')}</p>
         <button class="btn primary" type="submit">${tr('save')}</button>
       </fieldset>
@@ -140,6 +140,7 @@ export function renderSettings(container: HTMLElement): void {
   const cert = $<HTMLInputElement>('[name=certificate_path]', network)
   const key = $<HTMLInputElement>('[name=private_key_path]', network)
   const https = $<HTMLInputElement>('[name=direct_https]', network)
+  const rotateUID = $<HTMLInputElement>('[name=rotate_uid]', network)
   const networkMessage = $('[data-network-message]', network)
 
   function showNetworkMessage(message: string, failed = false): void {
@@ -152,7 +153,7 @@ export function renderSettings(container: HTMLElement): void {
     domain.value = s.panel.domain
     cert.value = s.panel.certificate_path
     key.value = s.panel.private_key_path
-    $<HTMLInputElement>('[name=rotate_uid]', network).checked = s.panel.rotate_uid
+    rotateUID.checked = rotateUID.defaultChecked = s.panel.rotate_uid
     https.checked = s.panel.direct_https
     $('#settings-kv', container).innerHTML = `
       <div><dt>${esc(i18n.t('settings.panelName'))}</dt><dd>${esc(s.panel.name)}</dd></div>
@@ -167,6 +168,7 @@ export function renderSettings(container: HTMLElement): void {
   network.addEventListener('submit', async (event) => {
     event.preventDefault()
     if (networkFields.disabled) return
+    if (rotateUID.checked !== rotateUID.defaultChecked && !window.confirm(i18n.t('standalone.confirmRotateUID'))) return
     networkFields.disabled = true
     networkMessage.hidden = true
     try {
@@ -174,7 +176,7 @@ export function renderSettings(container: HTMLElement): void {
         domain: domain.value,
         certificate_path: cert.value,
         private_key_path: key.value,
-        rotate_uid: $<HTMLInputElement>('[name=rotate_uid]', network).checked,
+        rotate_uid: rotateUID.checked,
         direct_https: https.checked,
       })
       showPanel(settings)

@@ -26,6 +26,11 @@ if [[ $cert_key != "$private_pub" ]]; then
 fi
 mv -T -- "$staged/fullchain.pem" "$tls_dir/fullchain.pem"
 mv -T -- "$staged/privkey.pem" "$tls_dir/privkey.pem"
+if ! runuser -u ez-x -- test -r "$tls_dir/fullchain.pem" ||
+   ! runuser -u ez-x -- test -r "$tls_dir/privkey.pem"; then
+    printf 'Служба ez-x не может прочитать сертификат или ключ в %s.\n' "$tls_dir" >&2
+    exit 1
+fi
 
 if [[ ${1:-} != --copy-only ]]; then
     nginx -t

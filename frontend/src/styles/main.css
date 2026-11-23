@@ -236,6 +236,23 @@ textarea.xray-json {
   overflow-x: auto;
   padding: 0 !important;
 }
+.client-ip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .4rem;
+  margin-block: .25rem;
+}
+
+.blocked-ips {
+  margin-top: 1rem;
+  padding: 1rem;
+}
+
+.blocked-ips h2 {
+  margin-bottom: .5rem;
+}
+
 .standalone-table table {
   width: 100%;
   border-collapse: collapse;

@@ -189,10 +189,11 @@ provision_certificates() {
 
 migrate_certificate_paths() {
     local domain=$1 lineage=$2 state=$state_dir/panel-state.json staged
-    if ! jq -e --arg domain "$domain" --arg cert "$lineage/fullchain.pem" --arg key "$lineage/privkey.pem" '
+    if ! jq -e --arg domain "$domain" --arg cert "$lineage/fullchain.pem" --arg key "$lineage/privkey.pem" \
+        --arg managed_cert "$managed_tls_dir/fullchain.pem" --arg managed_key "$managed_tls_dir/privkey.pem" '
         (.domain == $domain or (.domain // "") == "") and
-        (((.certificate_path // "") == "" and (.private_key_path // "") == "") or
-            (.certificate_path == $cert and .private_key_path == $key))
+        ((.certificate_path // "") | IN("", $cert, $managed_cert)) and
+        ((.private_key_path // "") | IN("", $key, $managed_key))
     ' "$state" >/dev/null; then
         return
     fi

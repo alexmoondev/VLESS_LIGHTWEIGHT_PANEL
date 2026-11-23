@@ -1,6 +1,6 @@
 import { api } from '../api'
 import { i18n } from '../i18n'
-import type { Client, ClientInput, Inbound } from '../types'
+import type { Client, ClientInput, ClientSnapshot, Inbound } from '../types'
 import { $, esc, fmtBytes } from '../util'
 
 const tr = (key: string) => esc(i18n.t('standalone.' + key))
@@ -20,6 +20,8 @@ export function renderClients(container: HTMLElement): () => void {
   const add = $<HTMLButtonElement>('[data-add]', container)
   const dialog = $<HTMLDialogElement>('dialog', container)
   let clients: Client[] = []
+  let blockedIPs: string[] = []
+  let descending = true
   let inbounds: Inbound[] = []
   let domain = ''
   let disposed = false
@@ -35,6 +37,7 @@ export function renderClients(container: HTMLElement): () => void {
       domain = config.domain
       ready = domain !== '' && inbounds.length > 0
       clients = data.clients
+      blockedIPs = data.blocked_ips
       showMessage(domain === '' ? i18n.t('standalone.domainHint')
         : inbounds.length === 0 ? i18n.t('standalone.noInbounds') : '')
       renderList()
@@ -45,17 +48,23 @@ export function renderClients(container: HTMLElement): () => void {
   }
 
   const refresh = async () => {
-    if (disposed || busy || dialog.open || document.hidden || list.contains(document.activeElement)) return
+    if (disposed || busy || dialog.open || document.hidden || listEditing()) return
     try {
       const data = await api.clients()
-      if (disposed || dialog.open || busy || list.contains(document.activeElement)) return
-      if (JSON.stringify(data.clients) !== JSON.stringify(clients)) {
+      if (disposed || dialog.open || busy || listEditing()) return
+      if (JSON.stringify(data.clients) !== JSON.stringify(clients)
+        || JSON.stringify(data.blocked_ips) !== JSON.stringify(blockedIPs)) {
         clients = data.clients
+        blockedIPs = data.blocked_ips
         renderList()
       }
     } catch {
       // Existing values remain visible while the next refresh is pending.
     }
+  }
+
+  function listEditing(): boolean {
+    return list.contains(document.activeElement) && !document.activeElement?.hasAttribute('data-sort')
   }
 
   function showMessage(text: string, failed = false, node = message): void {
@@ -66,17 +75,39 @@ export function renderClients(container: HTMLElement): () => void {
 
   function renderList(): void {
     add.disabled = !ready || busy
-    list.innerHTML = clients.length ? `
+    const sortFocused = list.contains(document.activeElement) && document.activeElement?.hasAttribute('data-sort')
+    const sorted = [...clients].sort((a, b) =>
+      (descending ? b.traffic - a.traffic : a.traffic - b.traffic) || a.name.localeCompare(b.name, i18n.lang))
+    const table = sorted.length ? `
       <div class="card standalone-table">
         <table>
           <thead><tr>
-            <th scope="col">${tr('name')}</th><th scope="col">${tr('traffic')}</th>
+            <th scope="col">${tr('name')}</th>
+            <th scope="col" aria-sort="${descending ? 'descending' : 'ascending'}">
+              <button class="btn ghost small" type="button" data-sort>${tr('traffic')} ${descending ? '↓' : '↑'}</button>
+            </th>
+            <th scope="col">${tr('onlineIPs')}</th>
             <th scope="col">${tr('ipLimit')}</th><th scope="col">${tr('hwidLimit')}</th><th scope="col">${tr('expires')}</th>
             <th scope="col">${tr('bindings')}</th><th scope="col">${tr('subscription')}</th>
           </tr></thead>
-          <tbody>${clients.map(renderClient).join('')}</tbody>
+          <tbody>${sorted.map(renderClient).join('')}</tbody>
         </table>
       </div>` : ready ? `<p class="muted">${tr('noClients')}</p>` : ''
+    list.innerHTML = table + (blockedIPs.length ? `
+      <section class="card blocked-ips">
+        <h2>${tr('blockedIPs')}</h2>
+        ${blockedIPs.map((ip) => renderIP(ip, false)).join('')}
+      </section>` : '')
+    if (sortFocused) list.querySelector<HTMLButtonElement>('[data-sort]')?.focus()
+  }
+
+  function renderIP(ip: string, block: boolean): string {
+    return `<div class="client-ip">
+      <code>${esc(ip)}</code>
+      <button class="btn ghost small" type="button" data-ip="${esc(ip)}" data-block="${block}"
+        aria-label="${tr(block ? 'blockIP' : 'unblockIP')} ${esc(ip)}"
+        ${busy ? 'disabled' : ''}>${tr(block ? 'blockIP' : 'unblockIP')}</button>
+    </div>`
   }
 
   function renderClient(client: Client): string {
@@ -86,6 +117,7 @@ export function renderClients(container: HTMLElement): () => void {
         <td>${esc(fmtBytes(client.traffic))} / ${client.traffic_limit ? esc(fmtBytes(client.traffic_limit)) : '∞'}
           ${client.reset_at ? `<div class="muted small">${tr('resetAt')} ${dateLabel(client.reset_at)}</div>` : ''}
         </td>
+        <td>${client.online_ips.length ? client.online_ips.map((ip) => renderIP(ip, true)).join('') : '—'}</td>
         <td>${client.ip_limit || '∞'}</td>
         <td>${client.hwid_limit ? client.device_count + ' / ' + client.hwid_limit : '∞'}</td>
         <td>${dateLabel(client.expires_at)}</td>
@@ -177,7 +209,7 @@ export function renderClients(container: HTMLElement): () => void {
   }
 
   async function update(
-    operation: () => Promise<{ clients: Client[] }>, result: string, status: HTMLElement,
+    operation: () => Promise<ClientSnapshot>, result: string, status: HTMLElement,
   ): Promise<void> {
     if (busy) return
     busy = true
@@ -185,7 +217,9 @@ export function renderClients(container: HTMLElement): () => void {
     const buttons = Array.from(dialog.querySelectorAll<HTMLButtonElement>('button'))
     buttons.forEach((button) => { button.disabled = true })
     try {
-      clients = (await operation()).clients
+      const data = await operation()
+      clients = data.clients
+      blockedIPs = data.blocked_ips
       if (disposed) return
       dialog.close()
       showMessage(i18n.t('standalone.' + result))
@@ -219,6 +253,20 @@ export function renderClients(container: HTMLElement): () => void {
   dialog.addEventListener('cancel', (event) => { if (busy) event.preventDefault() })
   list.addEventListener('click', (event) => {
     if (!(event.target instanceof HTMLElement) || busy) return
+    if (event.target.closest('[data-sort]')) {
+      descending = !descending
+      renderList()
+      return
+    }
+    const ipButton = event.target.closest<HTMLButtonElement>('[data-ip]')
+    if (ipButton?.dataset.ip) {
+      const ip = ipButton.dataset.ip
+      const block = ipButton.dataset.block === 'true'
+      if (confirm(ip + '\n' + i18n.t(block ? 'standalone.confirmBlockIP' : 'standalone.confirmUnblockIP'))) {
+        void update(() => api.setIPBlocked(ip, block), 'saved', message)
+      }
+      return
+    }
     const button = event.target.closest<HTMLButtonElement>('[data-action]')
     const id = button?.closest<HTMLTableRowElement>('tr')?.dataset.id
     const client = clients.find((item) => item.id === id)

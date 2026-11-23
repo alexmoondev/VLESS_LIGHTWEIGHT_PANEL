@@ -3,6 +3,7 @@ package standalone
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -28,23 +30,25 @@ type Status struct {
 }
 
 type Manager struct {
-	mu       sync.Mutex
-	state    state
-	path     string
-	binary   string
-	version  string
-	lastErr  error
-	core     *process
-	counters map[string]int64
+	mu        sync.Mutex
+	state     state
+	path      string
+	binary    string
+	version   string
+	lastErr   error
+	core      *process
+	counters  map[string]int64
+	onlineIPs map[string][]string
 }
 
 type process struct {
-	cmd    *exec.Cmd
-	dir    string
-	server string
-	config []byte
-	done   chan struct{}
-	output *processLog
+	cmd          *exec.Cmd
+	dir          string
+	server       string
+	config       []byte
+	credentialAt time.Time
+	done         chan struct{}
+	output       *processLog
 }
 
 type processLog struct {
@@ -178,12 +182,17 @@ func (m *Manager) commit(next state, validate bool) error {
 	if err != nil {
 		return err
 	}
+	restart := m.core == nil || !m.core.running() || !bytes.Equal(m.core.config, cfg) || !ready
+	if ready && (restart || validate) {
+		if err := validateHysteriaTLS(next, cfg); err != nil {
+			return err
+		}
+	}
 	if ready && validate {
 		if _, err := m.commandInput(8*time.Second, cfg, "run", "-test", "-format", "json", "-config", "stdin:"); err != nil {
 			return fmt.Errorf("Xray configuration rejected: %w", err)
 		}
 	}
-	restart := m.core == nil || !m.core.running() || !bytes.Equal(m.core.config, cfg) || !ready
 	if restart {
 		m.stop()
 		if ready {
@@ -255,12 +264,12 @@ func (m *Manager) start(data state) error {
 		l.Close()
 		p.server = listen
 	}
-	now := time.Now()
-	p.config, err = runtimeConfig(data, "127.0.0.1:0", now)
+	p.credentialAt = time.Now()
+	p.config, err = runtimeConfig(data, "127.0.0.1:0", p.credentialAt)
 	if err != nil {
 		return err
 	}
-	cfg, err := runtimeConfig(data, listen, now)
+	cfg, err := runtimeConfig(data, listen, p.credentialAt)
 	if err != nil {
 		return err
 	}
@@ -282,6 +291,47 @@ func (m *Manager) start(data state) error {
 	started = true
 	m.core = p
 	m.counters = nil
+	return nil
+}
+
+func validateHysteriaTLS(data state, cfg []byte) error {
+	_, inbounds, err := parseConfig(cfg)
+	if err != nil {
+		return err
+	}
+	_, configured, err := parseConfig(data.Config)
+	if err != nil {
+		return err
+	}
+	managed := make(map[string]bool)
+	for _, inbound := range configured {
+		if managedHysteria(inbound) {
+			managed[stringValue(inbound["tag"])] = true
+		}
+	}
+	var cert *tls.Certificate
+	for _, inbound := range inbounds {
+		tag := stringValue(inbound["tag"])
+		if !managed[tag] {
+			continue
+		}
+		if cert == nil {
+			pair, err := tls.LoadX509KeyPair(data.CertificatePath, data.PrivateKeyPath)
+			if err != nil {
+				return fmt.Errorf("%s: load Hysteria2 TLS certificate from Settings: %w", tag, err)
+			}
+			cert = &pair
+		}
+		stream := readObject(inbound["streamSettings"])
+		sni := hysteriaSNI(readObject(stream["tlsSettings"]), data.Domain)
+		if err := cert.Leaf.VerifyHostname(sni); err != nil {
+			return fmt.Errorf("%s: Hysteria2 TLS certificate does not cover SNI %q: %w", tag, sni, err)
+		}
+		now := time.Now()
+		if now.Before(cert.Leaf.NotBefore) || now.After(cert.Leaf.NotAfter) {
+			return fmt.Errorf("%s: Hysteria2 TLS certificate is not valid at the current time", tag)
+		}
+	}
 	return nil
 }
 
@@ -317,6 +367,7 @@ func (m *Manager) stop() {
 		m.core = nil
 		m.counters = nil
 	}
+	m.onlineIPs = nil
 }
 
 func (m *Manager) refresh(checkIPs bool) error {
@@ -354,35 +405,11 @@ func (m *Manager) refresh(checkIPs bool) error {
 			counters[reading.Name] = reading.Value
 		}
 		if checkIPs {
-			for _, client := range next.Clients {
-				if client.IPLimit > 0 && client.active(now) {
-					ips[client.ID] = make(map[string]bool)
-				}
-			}
-		}
-		if len(ips) > 0 {
 			raw, err := m.command(3*time.Second, "api", "statsonlineiplist", "-s", m.core.server, "-all", "-t", "2")
 			if err != nil {
-				return fmt.Errorf("read Xray online IPs: %w", err)
-			}
-			var response struct {
-				Users []struct {
-					Email string
-					IPs   []struct{ IP string }
-				}
-			}
-			if err := json.Unmarshal(raw, &response); err != nil {
-				return err
-			}
-			for _, user := range response.Users {
-				id, _, _ := strings.Cut(user.Email, "/")
-				if addresses := ips[id]; addresses != nil {
-					for _, entry := range user.IPs {
-						if ip := net.ParseIP(strings.Trim(entry.IP, "[]")); ip != nil {
-							addresses[ip.String()] = true
-						}
-					}
-				}
+				log.Printf("read Xray online IPs: %v", err)
+			} else if err := collectOnlineIPs(raw, next.BlockedIPs, ips); err != nil {
+				log.Printf("read Xray online IPs: %v", err)
 			}
 		}
 	}
@@ -398,7 +425,8 @@ func (m *Manager) refresh(checkIPs bool) error {
 			c.ResetAt = now.AddDate(0, 0, c.ResetDays)
 			changed = true
 		}
-		if c.IPLimit > 0 && len(ips[c.ID]) > c.IPLimit {
+		addresses := ips[c.ID]
+		if c.active(now) && c.IPLimit > 0 && len(addresses) > c.IPLimit {
 			c.BlockedUntil = now.Add(time.Minute)
 			changed = true
 		}
@@ -410,5 +438,40 @@ func (m *Manager) refresh(checkIPs bool) error {
 		m.state = next
 	}
 	m.counters = counters
+	if checkIPs {
+		m.onlineIPs = make(map[string][]string, len(ips))
+		for id, addresses := range ips {
+			for address := range addresses {
+				m.onlineIPs[id] = append(m.onlineIPs[id], address)
+			}
+			slices.Sort(m.onlineIPs[id])
+		}
+	}
+	return nil
+}
+
+func collectOnlineIPs(raw []byte, blocked []string, ips map[string]map[string]bool) error {
+	var response struct {
+		Users []struct {
+			Email string
+			IPs   []struct{ IP string }
+		}
+	}
+	if err := json.Unmarshal(raw, &response); err != nil {
+		return err
+	}
+	for _, user := range response.Users {
+		id, _, _ := strings.Cut(user.Email, "/")
+		for _, entry := range user.IPs {
+			ip := net.ParseIP(strings.Trim(entry.IP, "[]"))
+			if ip == nil || slices.Contains(blocked, ip.String()) {
+				continue
+			}
+			if ips[id] == nil {
+				ips[id] = make(map[string]bool)
+			}
+			ips[id][ip.String()] = true
+		}
+	}
 	return nil
 }

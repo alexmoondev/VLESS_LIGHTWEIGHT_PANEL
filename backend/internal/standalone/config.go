@@ -354,16 +354,19 @@ func runtimeConfig(data state, apiAddr string, now time.Time) ([]byte, error) {
 		}
 	}
 	active := make([]object, 0, len(list))
+	var managedTags []string
 	for _, item := range list {
-		if profile, ok := data.Profiles[stringValue(item["tag"])]; ok && profile.SNI == "" {
+		tag := stringValue(item["tag"])
+		if profile, ok := data.Profiles[tag]; ok && profile.SNI == "" {
 			continue
 		}
 		if managedHysteria(item) {
 			delete(item, "panelManaged")
-			entries := bindings[stringValue(item["tag"])]
+			entries := bindings[tag]
 			if data.CertificatePath == "" || data.PrivateKeyPath == "" || len(entries) == 0 {
 				continue
 			}
+			managedTags = append(managedTags, tag)
 			users := make([]map[string]string, 0, len(entries))
 			for _, e := range entries {
 				users = append(users, map[string]string{"auth": e.ID, "email": e.Email})
@@ -373,9 +376,16 @@ func runtimeConfig(data state, apiAddr string, now time.Time) ([]byte, error) {
 			put(item, "settings", settings)
 			stream := readObject(item["streamSettings"])
 			tls := readObject(stream["tlsSettings"])
+			put(tls, "serverName", hysteriaSNI(tls, data.Domain))
+			if len(tls["alpn"]) == 0 {
+				put(tls, "alpn", []string{"h3"})
+			}
 			put(tls, "certificates", []map[string]string{{"certificateFile": data.CertificatePath, "keyFile": data.PrivateKeyPath}})
 			put(stream, "tlsSettings", tls)
 			hy := readObject(stream["hysteriaSettings"])
+			if len(hy["version"]) == 0 {
+				put(hy, "version", 2)
+			}
 			if _, ok := hy["masquerade"]; !ok {
 				put(hy, "masquerade", map[string]any{"type": "string", "content": article.HTML, "headers": map[string]string{"Content-Type": "text/html; charset=utf-8"}, "statusCode": 200})
 			}
@@ -386,6 +396,7 @@ func runtimeConfig(data state, apiAddr string, now time.Time) ([]byte, error) {
 		if stringValue(item["protocol"]) != "vless" {
 			continue
 		}
+		managedTags = append(managedTags, tag)
 		settings := readObject(item["settings"])
 		entries := bindings[stringValue(item["tag"])]
 		if entries == nil {
@@ -395,6 +406,11 @@ func runtimeConfig(data state, apiAddr string, now time.Time) ([]byte, error) {
 		put(item, "settings", settings)
 	}
 	put(root, "inbounds", active)
+	if len(data.BlockedIPs) > 0 && len(managedTags) > 0 {
+		if err := applyIPBlock(root, managedTags, data.BlockedIPs); err != nil {
+			return nil, err
+		}
+	}
 	put(root, "api", map[string]any{"tag": "ez-x-stats", "listen": apiAddr, "services": []string{"StatsService"}})
 	put(root, "stats", object{})
 	policy := readObject(root["policy"])
@@ -409,8 +425,54 @@ func runtimeConfig(data state, apiAddr string, now time.Time) ([]byte, error) {
 	return json.Marshal(root)
 }
 
-func proxyLinks(cfg state, client Client, id string) ([]string, error) {
-	id = cfg.credential(id, time.Now())
+func applyIPBlock(root object, inboundTags, addresses []string) error {
+	routing := readObject(root["routing"])
+	if stringValue(routing["script"]) != "" {
+		return errors.New("IP blocking requires Xray routing rules instead of a routing script")
+	}
+	var outbounds []object
+	if raw := root["outbounds"]; len(raw) > 0 {
+		if err := json.Unmarshal(raw, &outbounds); err != nil {
+			return err
+		}
+	}
+	if len(outbounds) == 0 {
+		outbounds = append(outbounds, object{"protocol": json.RawMessage(`"freedom"`)})
+	}
+	tag := "ez-x-ip-block"
+	for slices.ContainsFunc(outbounds, func(out object) bool { return stringValue(out["tag"]) == tag }) {
+		tag += "-"
+	}
+	block := object{}
+	put(block, "tag", tag)
+	put(block, "protocol", "blackhole")
+	put(root, "outbounds", append(outbounds, block))
+	var rules []json.RawMessage
+	if raw := routing["rules"]; len(raw) > 0 {
+		if err := json.Unmarshal(raw, &rules); err != nil {
+			return err
+		}
+	}
+	rule, err := json.Marshal(map[string]any{
+		"type": "field", "sourceIP": addresses, "inboundTag": inboundTags, "outboundTag": tag,
+	})
+	if err != nil {
+		return err
+	}
+	put(routing, "rules", append([]json.RawMessage{rule}, rules...))
+	put(root, "routing", routing)
+	return nil
+}
+
+func hysteriaSNI(tls object, domain string) string {
+	if name := stringValue(tls["serverName"]); name != "" {
+		return name
+	}
+	return domain
+}
+
+func proxyLinksAt(cfg state, client Client, id string, now time.Time) ([]string, error) {
+	id = cfg.credential(id, now)
 	_, list, err := parseConfig(cfg.Config)
 	if err != nil {
 		return nil, err
@@ -430,10 +492,7 @@ func proxyLinks(cfg state, client Client, id string) ([]string, error) {
 			if cfg.CertificatePath != "" && cfg.PrivateKeyPath != "" {
 				var port int
 				_ = json.Unmarshal(inbound["port"], &port)
-				sni := stringValue(readObject(stream["tlsSettings"])["serverName"])
-				if sni == "" {
-					sni = cfg.Domain
-				}
+				sni := hysteriaSNI(readObject(stream["tlsSettings"]), cfg.Domain)
 				link := url.URL{Scheme: "hysteria2", User: url.User(id), Host: net.JoinHostPort(cfg.Domain, strconv.Itoa(port)), RawQuery: url.Values{"sni": {sni}}.Encode(), Fragment: client.Name + " · " + tag}
 				links = append(links, link.String())
 			}

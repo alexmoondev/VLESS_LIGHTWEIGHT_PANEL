@@ -105,10 +105,16 @@ export interface ClientInput {
 }
 
 export interface Client extends ClientInput {
+  online_ips: string[]
   id: string
   status: string
   traffic: number
   reset_at?: string
   device_count: number
   subscription: string
+}
+
+export interface ClientSnapshot {
+  clients: Client[]
+  blocked_ips: string[]
 }

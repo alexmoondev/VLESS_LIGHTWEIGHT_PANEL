@@ -152,6 +152,7 @@ func (s *Server) routes(dist embed.FS) {
 	mux.HandleFunc("PUT /api/clients/{id}", s.auth.Require(s.handleSaveClient))
 	mux.HandleFunc("DELETE /api/clients/{id}", s.auth.Require(s.handleClientAction("delete")))
 	mux.HandleFunc("POST /api/clients/{id}/reset-traffic", s.auth.Require(s.handleClientAction("traffic")))
+	mux.HandleFunc("PUT /api/clients/blocked-ip", s.auth.Require(s.handleSetIPBlocked))
 	mux.HandleFunc("POST /api/clients/{id}/reset-devices", s.auth.Require(s.handleClientAction("devices")))
 	mux.HandleFunc("GET /sub/{token}", s.handleSubscription)
 	mux.HandleFunc("GET /api/settings", s.auth.Require(s.handleSettings))

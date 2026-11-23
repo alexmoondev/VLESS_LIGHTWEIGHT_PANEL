@@ -250,18 +250,51 @@ func TestHysteria2(t *testing.T) {
 	transport := &http.Transport{Proxy: http.ProxyURL(&url.URL{Scheme: "http", Host: proxyAddr})}
 	defer transport.CloseIdleConnections()
 	client := http.Client{Transport: transport, Timeout: 2 * time.Second}
+	proxied := false
 	for deadline := time.Now().Add(8 * time.Second); time.Now().Before(deadline); {
 		res, err := client.Get(destination.URL)
 		if err == nil {
 			body, _ := io.ReadAll(res.Body)
 			res.Body.Close()
 			if string(body) == "hy-ok" {
-				return
+				proxied = true
+				break
 			}
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	t.Fatal("Hysteria2 proxy failed: ", m.core.output.String())
+	if !proxied {
+		t.Fatal("Hysteria2 proxy failed: ", m.core.output.String())
+	}
+	must(t, m.SetIPBlocked("::ffff:127.0.0.1", true))
+	reloaded, err := newState(m.path, panel.Domain)
+	must(t, err)
+	if len(reloaded.BlockedIPs) != 1 || reloaded.BlockedIPs[0] != "127.0.0.1" {
+		t.Fatalf("incorrect persisted blocklist: %v", reloaded.BlockedIPs)
+	}
+	transport.CloseIdleConnections()
+	for range 2 {
+		if res, err := client.Get(destination.URL); err == nil {
+			body, _ := io.ReadAll(res.Body)
+			res.Body.Close()
+			if string(body) == "hy-ok" {
+				t.Fatal("blocked IP still reached the Hysteria2 destination")
+			}
+		}
+	}
+	must(t, m.SetIPBlocked("127.0.0.1", false))
+}
+
+func TestCollectOnlineIPs(t *testing.T) {
+	raw := []byte(`{"users":[
+		{"email":"client","ips":[{"ip":"192.0.2.3"},{"ip":"192.0.2.4"}]},
+		{"email":"client/device","ips":[{"ip":"::ffff:192.0.2.3"},{"ip":"[2001:db8::1]"},{"ip":"invalid"}]}
+	]}`)
+	ips := make(map[string]map[string]bool)
+	must(t, collectOnlineIPs(raw, []string{"192.0.2.4"}, ips))
+	if got := ips["client"]; len(ips) != 1 || len(got) != 2 || !got["192.0.2.3"] || !got["2001:db8::1"] {
+		t.Fatalf("incorrect online IPs: %v", ips)
+	}
 }
 
 func testProxy(t *testing.T, binary string, serverPort int, link *url.URL) *http.Client {
