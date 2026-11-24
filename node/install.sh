@@ -43,7 +43,12 @@ exec 9>/run/lock/ez-x-node-install.lock
 flock -n 9 || die 'Установщик ноды уже запущен.'
 
 if [[ $# == 1 && $1 == --update ]]; then
-    [[ -f $config_dir/node.env && -f $config_dir/tls.conf ]] || die 'Сначала выполните первичную установку.'
+    if [[ ! -f $config_dir/node.env || ! -f $config_dir/tls.conf ]]; then
+        if [[ -f /etc/ez-x/installed && ! -e $config_dir/node.env && ! -e $config_dir/tls.conf ]]; then
+            die 'На этом сервере установлена основная панель EZ-X. Для её обновления выполните sudo bash deploy/install.sh --update.'
+        fi
+        die 'Отсутствуют файлы установки удалённой ноды. Первичная установка описана в node/README.md.'
+    fi
 elif [[ $# == 5 ]]; then
     domain=$1
     cert=$2
@@ -59,7 +64,8 @@ elif [[ $# == 5 ]]; then
         die 'Укажите абсолютные пути к читаемым fullchain и приватному ключу.'
     LC_ALL=C openssl x509 -in "$cert" -noout -checkhost "$domain" | grep -Fq 'does match' ||
         die 'Сертификат должен соответствовать домену ноды.'
-    [[ ! -f $config_dir/node.env ]] || die 'Настройки ноды уже существуют. Используйте --update.'
+    [[ ! -f $config_dir/node.env ]] ||
+        die 'Настройки ноды уже существуют. Для обновления выполните sudo bash node/install.sh --update.'
 else
     usage
     exit 1

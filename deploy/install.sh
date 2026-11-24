@@ -65,7 +65,8 @@ if [[ $mode != install ]]; then
     fi
 elif [[ -f $install_dir/installed ]]; then
     rm -f -- "$pending_password"
-    printf 'Для https://%s сохранена установка EZ-X. Используйте --update.\n' "$(<"$install_dir/installed")"
+    printf 'Для https://%s сохранена установка основной панели EZ-X.\n' "$(<"$install_dir/installed")"
+    printf 'Команда обновления панели: sudo bash deploy/install.sh --update\n'
     exit 0
 fi
 

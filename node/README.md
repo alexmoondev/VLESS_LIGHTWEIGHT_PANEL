@@ -115,6 +115,18 @@ sudo certbot renew --dry-run
 
 ## Обновление и диагностика
 
+### Основная панель
+
+На VPS панели выполните из каталога `ez-x`.
+
+```bash
+git pull --ff-only
+sudo bash deploy/install.sh --update
+sudo journalctl -u ez-x -n 50 --no-pager
+```
+
+### Удалённая нода
+
 На VPS ноды выполните из каталога `ez-x`.
 
 ```bash
@@ -123,4 +135,4 @@ sudo bash node/install.sh --update
 sudo journalctl -u ez-x-node -n 50 --no-pager
 ```
 
-На VPS панели используйте `sudo bash deploy/install.sh --update` после `git pull --ff-only`. Журнал основной панели доступен через `sudo journalctl -u ez-x -n 50 --no-pager`. Перед удалением ноды из панели снимите её входящие с клиентов.
+Перед удалением ноды из панели снимите её входящие с клиентов.
