@@ -47,3 +47,22 @@ func TestDashboardBlockOnlyConfirmedIPs(t *testing.T) {
 		t.Fatalf("blocking affected addresses or counters outside the preview: %+v", after)
 	}
 }
+
+func TestCountryBlockChanges(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.json")
+	m, err := New(path, "panel.example.com", "")
+	must(t, err)
+	must(t, m.SetCountriesBlocked([]string{"UA", "IR", "UA"}, true))
+	if err := m.SetCountriesBlocked([]string{"IR", "private"}, false); err == nil {
+		t.Fatal("accepted an invalid country in a batch")
+	}
+	reopened, err := New(path, "panel.example.com", "")
+	must(t, err)
+	if got := reopened.IPDashboard("").BlockedCountries; !slices.Equal(got, []string{"IR", "UA"}) {
+		t.Fatalf("unexpected persisted countries: %v", got)
+	}
+	must(t, reopened.SetCountriesBlocked([]string{"IR"}, false))
+	if got := reopened.IPDashboard("").BlockedCountries; !slices.Equal(got, []string{"UA"}) {
+		t.Fatalf("removing IR changed other countries: %v", got)
+	}
+}

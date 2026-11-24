@@ -123,6 +123,14 @@ download() {
 }
 verify_sha() { printf '%s  %s\n' "$1" "$2" | sha256sum --check --status; }
 
+download_countries() {
+    local url=https://github.com/v2fly/geoip/releases/latest/download/geoip.dat
+    download "$url" "$1"
+    download "$url.sha256sum" "$work/countries.sha256"
+    verify_sha "$(awk 'NR == 1 {print $1}' "$work/countries.sha256")" "$1" ||
+        die 'Не совпала контрольная сумма базы стран.'
+}
+
 dns_ready() {
     local ipv4 ipv6
     ipv4=$(dig @1.1.1.1 +time=2 +tries=1 +short A "$domain." |
@@ -214,6 +222,11 @@ rollback_update() {
         cp -a -- "$work/backup/config.json" "$work/backup/panel-state.json" "$state_dir/" || return 1
     fi
     if $update_files_changed; then
+        if [[ -f $work/backup/ez-x-countries.dat ]]; then
+            install_atomic "$work/backup/ez-x-countries.dat" "$xray_dir/ez-x-countries.dat" 0644 || return 1
+        else
+            rm -f -- "$xray_dir/ez-x-countries.dat" || return 1
+        fi
         if [[ -f $panel_unit ]]; then
             if systemctl is-enabled --quiet ez-x; then systemctl disable ez-x || return 1; fi
         fi
@@ -242,15 +255,19 @@ update_panel() {
         '[::]:'*) listen="[::1]:${listen##*:}" ;;
     esac
     domain=$(<"$install_dir/installed")
+    local probe_domain probe_port=${listen##*:}
+    probe_domain=$(jq -r '.domain // empty' "$state_dir/panel-state.json")
+    probe_domain=${probe_domain:-$domain}
     lineage=/etc/letsencrypt/live/$domain
     if jq -e '.direct_https == true' "$state_dir/panel-state.json" >/dev/null; then
         scheme=https
-        # This is a direct probe of the configured local listener, without DNS/SNI.
+        # The local probe uses the configured panel hostname for Host and SNI.
         local_tls=(--insecure)
     fi
     if [[ $mode == --update ]]; then
         log 'Сборка новой версии EZ-X'
         build_panel
+        download_countries "$work/ez-x-countries.dat"
     fi
     if [[ -s $lineage/fullchain.pem && -s $lineage/privkey.pem ]]; then
         provision_certificates "$lineage"
@@ -266,6 +283,9 @@ update_panel() {
     fi
 
     mkdir "$work/backup"
+    if [[ $mode == --update && -f $xray_dir/ez-x-countries.dat ]]; then
+        cp -a -- "$xray_dir/ez-x-countries.dat" "$work/backup/"
+    fi
     if [[ -f $panel_binary ]]; then cp -a -- "$panel_binary" "$work/backup/ez-x"; fi
     if [[ -f $panel_unit ]]; then cp -a -- "$panel_unit" "$work/backup/ez-x.service"; fi
     update_was_active=false
@@ -282,6 +302,7 @@ update_panel() {
     if $managed_tls; then migrate_certificate_paths "$domain" "$lineage"; fi
     if [[ $mode == --update ]]; then
         update_files_changed=true
+        install_atomic "$work/ez-x-countries.dat" "$xray_dir/ez-x-countries.dat" 0644
         install_atomic "$work/ez-x" "$panel_binary" 0755
         install_atomic "$source_dir/deploy/ez-x.service" "$panel_unit" 0644
         systemctl daemon-reload
@@ -297,7 +318,8 @@ update_panel() {
     local attempt
     for ((attempt = 0; attempt < 20; attempt++)); do
         if systemctl is-active --quiet ez-x &&
-            request --noproxy '*' --max-time 3 "${local_tls[@]}" "$scheme://$listen/api/health" 2>/dev/null |
+            request --noproxy '*' --max-time 3 "${local_tls[@]}" --connect-to "$probe_domain:$probe_port:$listen" \
+                "$scheme://$probe_domain:$probe_port/api/health" 2>/dev/null |
                 jq -e '.status == "ok"' >/dev/null &&
             { ! $check_public || request "${public_check[@]}" 2>/dev/null |
                 jq -e '.status == "ok"' >/dev/null; }; then
@@ -440,6 +462,7 @@ build_panel
 download "https://github.com/XTLS/Xray-core/releases/download/v26.11.9/$xray_asset" "$work/xray.zip"
 verify_sha "$xray_sha" "$work/xray.zip" || die 'SHA256 архива Xray не совпала.'
 unzip -q "$work/xray.zip" xray geoip.dat geosite.dat -d "$work/xray"
+download_countries "$work/xray/ez-x-countries.dat"
 download "https://github.com/dotX12/traffic-guard/releases/download/0.0.5/traffic-guard-linux-$arch" "$work/traffic-guard"
 verify_sha "$guard_sha" "$work/traffic-guard" || die 'SHA256 TrafficGuard не совпала.'
 
@@ -452,7 +475,7 @@ log 'Настройка UFW и SSH'
 apt-get install -y --no-install-recommends ufw ipset iptables nginx certbot fail2ban python3-systemd
 ufw prepend allow "$ssh_port/tcp" comment 'EZ-X SSH'
 ufw allow 80/tcp comment 'EZ-X ACME'
-ufw allow 443/udp comment 'EZ-X Hysteria2'
+ufw allow 4443/udp comment 'EZ-X Hysteria2'
 ufw allow 443/tcp comment 'EZ-X HTTPS and Xray'
 if [[ $(ufw status) == 'Status: inactive' ]]; then
     ufw --force enable

@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -81,18 +82,21 @@ func (c Client) expired(now time.Time) bool {
 }
 
 type state struct {
-	TemplateVersion int    `json:"template_version"`
-	RotationKey     string `json:"rotation_key,omitempty"`
+	TemplateVersion   int       `json:"template_version"`
+	RotationKey       string    `json:"rotation_key,omitempty"`
+	RotationChangedAt time.Time `json:"rotation_changed_at,omitempty"`
 	Configuration
 	PanelTLS
-	Clients    []Client `json:"clients"`
-	BlockedIPs []string `json:"blocked_ips,omitempty"`
-	Nodes      []Node   `json:"nodes,omitempty"`
-	replica    bool
-	leaseUntil time.Time
+	Clients          []Client `json:"clients"`
+	BlockedIPs       []string `json:"blocked_ips,omitempty"`
+	BlockedCountries []string `json:"blocked_countries,omitempty"`
+	Nodes            []Node   `json:"nodes,omitempty"`
+	replica          bool
+	leaseUntil       time.Time
 }
 
 type PanelTLS struct {
+	DomainOnly      bool   `json:"domain_only"`
 	RotateUID       bool   `json:"rotate_uid"`
 	CertificatePath string `json:"certificate_path"`
 	PrivateKeyPath  string `json:"private_key_path"`
@@ -111,23 +115,48 @@ func newState(path, domain string) (state, error) {
 		if err := json.Unmarshal(raw, &data); err != nil {
 			return state{}, fmt.Errorf("read panel state: %w", err)
 		}
-		migrated := data.TemplateVersion == 0
+		migrated := data.TemplateVersion < 2
 		if migrated {
 			root, list, err := parseConfig(data.Config)
 			if err != nil {
 				return state{}, err
 			}
 			exists := slices.ContainsFunc(list, func(in object) bool {
-				return stringValue(in["protocol"]) == "hysteria" || stringValue(in["tag"]) == "HYSTERIA2_TLS"
+				return stringValue(in["protocol"]) == "hysteria" || stringValue(in["tag"]) == "LV_Hysteria2"
 			})
-			if !exists {
-				put(root, "inbounds", append(list, readObject(json.RawMessage(hysteriaTemplate))))
-				data.Config, err = json.Marshal(root)
+			if data.TemplateVersion == 0 && !exists {
+				list = append(list, readObject(json.RawMessage(hysteriaTemplate)))
+			}
+			// Preserve client assignments and firewall ports when upgrading the original preset.
+			const original = `{"panelManaged":true,"tag":"HYSTERIA2_TLS","port":443,"protocol":"hysteria","settings":{"version":2,"clients":[]},"streamSettings":{"network":"hysteria","security":"tls","tlsSettings":{"alpn":["h3"]},"hysteriaSettings":{"version":2}}}`
+			var preset map[string]any
+			if err := json.Unmarshal([]byte(original), &preset); err != nil {
+				return state{}, err
+			}
+			for i, inbound := range list {
+				if !managedHysteria(inbound) || stringValue(inbound["tag"]) != "HYSTERIA2_TLS" {
+					continue
+				}
+				var existing map[string]any
+				raw, err := json.Marshal(inbound)
 				if err != nil {
 					return state{}, err
 				}
+				if err := json.Unmarshal(raw, &existing); err != nil {
+					return state{}, err
+				}
+				if reflect.DeepEqual(existing, preset) {
+					updated := readObject(json.RawMessage(hysteriaTemplate))
+					updated["tag"], updated["port"] = inbound["tag"], inbound["port"]
+					list[i] = updated
+				}
 			}
-			data.TemplateVersion = 1
+			put(root, "inbounds", list)
+			data.Config, err = json.Marshal(root)
+			if err != nil {
+				return state{}, err
+			}
+			data.TemplateVersion = 2
 		}
 		oldDomain := data.Domain
 		if data.Domain == "" && domain != "" {
@@ -159,7 +188,7 @@ func newState(path, domain string) (state, error) {
 	if _, err := validateConfiguration(&cfg); err != nil {
 		return state{}, err
 	}
-	data = state{TemplateVersion: 1, Configuration: cfg, Clients: []Client{}}
+	data = state{TemplateVersion: 2, Configuration: cfg, Clients: []Client{}}
 	return data, save(path, data)
 }
 
@@ -261,6 +290,9 @@ func (m *Manager) SetPanelSettings(settings PanelSettings) error {
 	defer m.mu.Unlock()
 	next := m.state
 	next.Domain = domain
+	if next.RotateUID != settings.RotateUID {
+		next.RotationChangedAt = time.Now().UTC()
+	}
 	next.PanelTLS = settings.PanelTLS
 	if next.RotateUID && next.RotationKey == "" {
 		next.RotationKey = randomHex(32)

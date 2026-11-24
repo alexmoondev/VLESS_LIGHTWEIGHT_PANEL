@@ -33,7 +33,7 @@ type Server struct {
 	cfg           *config.Config
 	auth          *auth.Manager
 	stats         *stats.Collector
-	mux           *http.ServeMux
+	mux           http.Handler
 	xray          *standalone.Manager
 	remotes       *remoteNodes
 	ipGeo         geoResolver
@@ -168,6 +168,7 @@ func (s *Server) routes(dist embed.FS) {
 	mux.HandleFunc("PUT /api/clients/blocked-ip", s.auth.Require(s.handleSetIPBlocked))
 	mux.HandleFunc("GET /api/dashboard/ips", s.auth.Require(s.handleDashboardIPs))
 	mux.HandleFunc("PUT /api/dashboard/ips/{id}/block", s.auth.Require(s.handleBlockIPGroup))
+	mux.HandleFunc("PUT /api/dashboard/country-blocks", s.auth.Require(s.handleCountryBlocks))
 	mux.HandleFunc("POST /api/dashboard/ips/{id}/geo", s.auth.Require(s.handleScanIPGeo))
 	mux.HandleFunc("POST /api/clients/{id}/reset-devices", s.auth.Require(s.handleClientAction("devices")))
 	mux.HandleFunc("GET /sub/{token}", s.handleSubscription)
@@ -186,7 +187,23 @@ func (s *Server) routes(dist embed.FS) {
 		w.Write([]byte(article.HTML))
 	})
 	mux.Handle("GET /panel/", http.StripPrefix("/panel", spaHandler(dist)))
-	s.mux = mux
+	s.mux = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		panel := s.xray.PanelSettings()
+		if panel.DomainOnly {
+			host := r.Host
+			if name, _, err := net.SplitHostPort(host); err == nil {
+				host = name
+			}
+			matches := func(name string) bool {
+				return strings.EqualFold(strings.TrimSuffix(name, "."), panel.Domain)
+			}
+			if !matches(host) || (r.TLS != nil && !matches(r.TLS.ServerName)) {
+				http.NotFound(w, r)
+				return
+			}
+		}
+		mux.ServeHTTP(w, r)
+	})
 }
 
 // --- Обработчики ---

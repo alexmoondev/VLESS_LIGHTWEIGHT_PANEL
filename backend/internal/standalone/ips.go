@@ -4,11 +4,44 @@ import (
 	"errors"
 	"net/netip"
 	"slices"
+	"strings"
 	"time"
 )
 
 const maxObservedIPs = 512
 const minSubnetGroup = 3
+
+var countryCodes = strings.Fields("AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW")
+
+func (m *Manager) SetCountriesBlocked(codes []string, blocked bool) error {
+	if len(codes) == 0 {
+		return errors.New("select at least one country")
+	}
+	for _, code := range codes {
+		if !slices.Contains(countryCodes, code) {
+			return errors.New("invalid country code")
+		}
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	nextCodes := slices.Clone(m.state.BlockedCountries)
+	if blocked {
+		nextCodes = append(nextCodes, codes...)
+		slices.Sort(nextCodes)
+		nextCodes = slices.Compact(nextCodes)
+	} else {
+		nextCodes = slices.DeleteFunc(nextCodes, func(code string) bool { return slices.Contains(codes, code) })
+	}
+	if slices.Equal(nextCodes, m.state.BlockedCountries) {
+		return nil
+	}
+	if err := m.refresh(false); err != nil {
+		return err
+	}
+	next := m.state
+	next.BlockedCountries = nextCodes
+	return m.commit(next, true)
+}
 
 type IPClient struct {
 	ID        string `json:"id"`
@@ -28,10 +61,12 @@ type IPGroup struct {
 }
 
 type IPDashboard struct {
-	Clients  []IPClient `json:"clients"`
-	ClientID string     `json:"client_id"`
-	Rows     []IPRow    `json:"rows"`
-	Groups   []IPGroup  `json:"groups"`
+	CountryCodes     []string   `json:"country_codes"`
+	BlockedCountries []string   `json:"blocked_countries"`
+	Clients          []IPClient `json:"clients"`
+	ClientID         string     `json:"client_id"`
+	Rows             []IPRow    `json:"rows"`
+	Groups           []IPGroup  `json:"groups"`
 }
 
 // recordIPs appends addresses in a stable order and signals whether persistence is needed.
@@ -68,6 +103,8 @@ func (m *Manager) IPDashboard(selected string) IPDashboard {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	result := IPDashboard{Clients: []IPClient{}, Rows: []IPRow{}, Groups: []IPGroup{}}
+	result.CountryCodes = countryCodes
+	result.BlockedCountries = append([]string{}, m.state.BlockedCountries...)
 	index := clientIndex(m.state.Clients, selected)
 	if index < 0 && len(m.state.Clients) > 0 {
 		index = 0

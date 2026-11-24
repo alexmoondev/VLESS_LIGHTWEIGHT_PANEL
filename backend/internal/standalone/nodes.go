@@ -252,6 +252,9 @@ func (m *Manager) ApplyNodeSnapshot(ctx context.Context, snapshot NodeSnapshot) 
 		return nil, err
 	}
 	next := m.state
+	if next.RotateUID != snapshot.RotateUID {
+		next.RotationChangedAt = time.Now().UTC()
+	}
 	next.RotateUID = snapshot.RotateUID
 	clients := make([]Client, 0, len(snapshot.Clients))
 	existing := make(map[string]Client, len(next.Clients))

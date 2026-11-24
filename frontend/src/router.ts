@@ -3,6 +3,7 @@ import { i18n } from './i18n'
 import { buildShell } from './layout'
 import { renderLogin } from './pages/login'
 import { renderDashboard } from './pages/dashboard'
+import { renderIPDashboard } from './pages/dashboard-ips'
 import { renderNodes } from './pages/nodes'
 import { renderInbounds } from './pages/inbounds'
 import { renderClients } from './pages/clients'
@@ -14,6 +15,12 @@ type PageRender = (el: HTMLElement) => void | (() => void)
 
 const pages: Record<string, PageRender> = {
   '/': renderDashboard,
+  '/geo': (el) => {
+    const card = document.createElement('section')
+    card.className = 'card dash-ips'
+    el.append(card)
+    return renderIPDashboard(card)
+  },
   '/nodes': renderNodes,
   '/inbounds': renderInbounds,
   '/clients': renderClients,

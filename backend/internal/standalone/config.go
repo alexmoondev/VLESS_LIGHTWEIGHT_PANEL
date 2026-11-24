@@ -39,7 +39,16 @@ type Configuration struct {
 	Profiles map[string]Profile `json:"profiles"`
 }
 
-const hysteriaTemplate = `{"panelManaged":true,"tag":"HYSTERIA2_TLS","port":443,"protocol":"hysteria","settings":{"version":2,"clients":[]},"streamSettings":{"network":"hysteria","security":"tls","tlsSettings":{"alpn":["h3"]},"hysteriaSettings":{"version":2}}}`
+const hysteriaTemplate = `{
+  "panelManaged": true, "tag": "LV_Hysteria2", "port": 4443, "listen": "0.0.0.0",
+  "protocol": "hysteria", "settings": {"version": 2, "clients": []},
+  "sniffing": {"enabled": true, "destOverride": ["http", "tls", "quic"]},
+  "streamSettings": {
+    "network": "hysteria", "security": "tls", "tlsSettings": {"alpn": ["h3"]},
+    "hysteriaSettings": {"version": 2, "udpIdleTimeout": 60,
+      "masquerade": {"url": "https://www.microsoft.com", "type": "proxy", "insecure": false, "rewriteHost": true}}
+  }
+}`
 
 const defaultConfig = `{
   "log": { "loglevel": "warning" },
@@ -339,17 +348,35 @@ func runtimeConfig(data state, apiAddr string, now time.Time) ([]byte, error) {
 		Email string `json:"email"`
 	}
 	bindings := make(map[string][]entry)
+	bind := func(tag, id, email string) {
+		add := func(key, suffix string) {
+			bindings[tag] = append(bindings[tag], entry{key, email + suffix})
+		}
+		add(data.credential(id, now), "")
+		transition := !data.RotationChangedAt.IsZero() && now.Before(data.RotationChangedAt.Add(24*time.Hour))
+		if data.RotateUID {
+			add(data.credential(id, now.Add(-24*time.Hour)), "/previous")
+			if transition {
+				add(id, "/static")
+			}
+		} else if transition {
+			old := data
+			old.RotateUID = true
+			add(old.credential(id, data.RotationChangedAt), "/rotated")
+			add(old.credential(id, data.RotationChangedAt.Add(-24*time.Hour)), "/previous")
+		}
+	}
 	for _, client := range data.Clients {
 		if !client.active(now) || (data.replica && !now.Before(data.leaseUntil)) {
 			continue
 		}
 		for _, tag := range client.Inbounds {
 			if client.HWIDLimit == 0 {
-				bindings[tag] = append(bindings[tag], entry{data.credential(client.ID, now), client.ID})
+				bind(tag, client.ID, client.ID)
 				continue
 			}
 			for _, device := range client.Devices {
-				bindings[tag] = append(bindings[tag], entry{data.credential(device.ID, now), client.ID + "/" + device.ID})
+				bind(tag, device.ID, client.ID + "/" + device.ID)
 			}
 		}
 	}
@@ -406,8 +433,12 @@ func runtimeConfig(data state, apiAddr string, now time.Time) ([]byte, error) {
 		put(item, "settings", settings)
 	}
 	put(root, "inbounds", active)
-	if len(data.BlockedIPs) > 0 && len(managedTags) > 0 {
-		if err := applyIPBlock(root, managedTags, data.BlockedIPs); err != nil {
+	sources := slices.Clone(data.BlockedIPs)
+	for _, code := range data.BlockedCountries {
+		sources = append(sources, "ext:ez-x-countries.dat:"+strings.ToLower(code))
+	}
+	if len(sources) > 0 && len(managedTags) > 0 {
+		if err := applyIPBlock(root, managedTags, sources); err != nil {
 			return nil, err
 		}
 	}

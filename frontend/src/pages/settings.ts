@@ -46,7 +46,8 @@ export function renderSettings(container: HTMLElement): void {
           <input name="direct_https" type="checkbox">
           <span>${tr('directHTTPS')}</span>
         </label>
-        <label class="settings-checkbox"><input name="rotate_uid" type="checkbox"><span><strong class="pill err">DANGER</strong> ${tr('rotateUID')}</span></label>
+        <label class="settings-checkbox"><input name="domain_only" type="checkbox"><span>${tr('domainOnly')}</span></label>
+        <label class="settings-checkbox"><input name="rotate_uid" type="checkbox"><span>${tr('rotateUID')}</span></label>
         <p class="muted small">${tr('tlsHint')}</p>
         <button class="btn primary" type="submit">${tr('save')}</button>
       </fieldset>
@@ -141,6 +142,7 @@ export function renderSettings(container: HTMLElement): void {
   const key = $<HTMLInputElement>('[name=private_key_path]', network)
   const https = $<HTMLInputElement>('[name=direct_https]', network)
   const rotateUID = $<HTMLInputElement>('[name=rotate_uid]', network)
+  const domainOnly = $<HTMLInputElement>('[name=domain_only]', network)
   const networkMessage = $('[data-network-message]', network)
 
   function showNetworkMessage(message: string, failed = false): void {
@@ -154,6 +156,7 @@ export function renderSettings(container: HTMLElement): void {
     cert.value = s.panel.certificate_path
     key.value = s.panel.private_key_path
     rotateUID.checked = rotateUID.defaultChecked = s.panel.rotate_uid
+    domainOnly.checked = s.panel.domain_only
     https.checked = s.panel.direct_https
     $('#settings-kv', container).innerHTML = `
       <div><dt>${esc(i18n.t('settings.panelName'))}</dt><dd>${esc(s.panel.name)}</dd></div>
@@ -177,6 +180,7 @@ export function renderSettings(container: HTMLElement): void {
         certificate_path: cert.value,
         private_key_path: key.value,
         rotate_uid: rotateUID.checked,
+        domain_only: domainOnly.checked,
         direct_https: https.checked,
       })
       showPanel(settings)

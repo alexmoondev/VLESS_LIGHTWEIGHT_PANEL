@@ -117,6 +117,22 @@ func (s *Server) handleDashboardIPs(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.xray.IPDashboard(r.URL.Query().Get("client")))
 }
 
+func (s *Server) handleCountryBlocks(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		Countries []string `json:"countries"`
+		Blocked   *bool    `json:"blocked"`
+	}
+	if err := readJSON(w, r, &input, 4<<10); err != nil || input.Blocked == nil {
+		httpError(w, http.StatusBadRequest, "invalid country block settings")
+		return
+	}
+	if err := s.xray.SetCountriesBlocked(input.Countries, *input.Blocked); err != nil {
+		httpError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	s.handleDashboardIPs(w, r)
+}
+
 func (s *Server) handleBlockIPGroup(w http.ResponseWriter, r *http.Request) {
 	var input standalone.IPGroup
 	if err := readJSON(w, r, &input, 32<<10); err != nil {

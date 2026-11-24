@@ -21,6 +21,28 @@ import (
 	"vlesspanel/backend/web"
 )
 
+func TestDomainOnly(t *testing.T) {
+	s, err := New(&config.Config{StatePath: filepath.Join(t.TempDir(), "state.json")}, web.Dist)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.xray.SetPanelSettings(standalone.PanelSettings{
+		Domain: "panel.example.com", PanelTLS: standalone.PanelTLS{DomainOnly: true},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for host, want := range map[string]int{"PANEL.example.com.:8443": 200, "127.0.0.1": 404, "[::1]:8443": 404, "other.example.com": 404} {
+		req := httptest.NewRequest("GET", "/api/health", nil)
+		req.Host = host
+		req.Header.Set("X-Forwarded-Host", "panel.example.com")
+		res := httptest.NewRecorder()
+		s.mux.ServeHTTP(res, req)
+		if res.Code != want {
+			t.Errorf("host %s: got %d, want %d", host, res.Code, want)
+		}
+	}
+}
+
 func TestPanelSettings(t *testing.T) {
 	dir := t.TempDir()
 	cfg := &config.Config{

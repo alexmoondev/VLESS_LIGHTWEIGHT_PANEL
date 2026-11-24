@@ -73,6 +73,10 @@ export const api = {
 
   clients: () => request<ClientSnapshot>('/api/clients'),
   dashboardIPs: (clientId: string) => request<IPDashboard>('/api/dashboard/ips?client=' + encodeURIComponent(clientId)),
+  setCountriesBlocked: (clientId: string, countries: string[], blocked: boolean) => request<IPDashboard>(
+    '/api/dashboard/country-blocks?client=' + encodeURIComponent(clientId),
+    { method: 'PUT', body: JSON.stringify({ countries, blocked }) },
+  ),
   blockIPGroup: (clientId: string, group: IPGroup) => request<IPDashboard>(
     '/api/dashboard/ips/' + encodeURIComponent(clientId) + '/block',
     { method: 'PUT', body: JSON.stringify(group) },

@@ -273,6 +273,19 @@ textarea.xray-json {
 .dash-ips-groups button {
   margin: 0 6px 6px 0;
 }
+.dash-country {
+  margin: 14px 0;
+}
+.dash-country-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0;
+}
+.dash-country select {
+  max-width: 100%;
+}
 .dash-ips-scroll {
   max-height: 440px;
   overflow: auto;

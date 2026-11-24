@@ -47,6 +47,7 @@ export interface PanelSettingsInput {
   certificate_path: string
   private_key_path: string
   rotate_uid: boolean
+  domain_only: boolean
   direct_https: boolean
 }
 
@@ -132,6 +133,8 @@ export interface IPGroup {
 }
 
 export interface IPDashboard {
+  country_codes: string[]
+  blocked_countries: string[]
   clients: { id: string; name: string; ip_count: number; online_count: number }[]
   client_id: string
   rows: { address: string; online: boolean }[]

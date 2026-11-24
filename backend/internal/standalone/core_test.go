@@ -188,6 +188,42 @@ func TestStandaloneXray(t *testing.T) {
 	}
 }
 
+func TestRotationGrace(t *testing.T) {
+	start := time.Date(2026, 11, 1, 23, 59, 0, 0, time.UTC)
+	data := state{
+		RotationKey: "test", RotationChangedAt: start, PanelTLS: PanelTLS{RotateUID: true},
+		Configuration: Configuration{Config: json.RawMessage(`{"inbounds":[{"protocol":"vless","tag":"v"}]}`)},
+		Clients:       []Client{{ID: "alice", ClientInput: ClientInput{Inbounds: []string{"v"}}}},
+	}
+	check := func(at time.Time, expected ...string) {
+		t.Helper()
+		raw, err := runtimeConfig(data, "localhost:0", at)
+		must(t, err)
+		_, list, err := parseConfig(raw)
+		must(t, err)
+		var users []struct{ ID string }
+		must(t, json.Unmarshal(readObject(list[0]["settings"])["clients"], &users))
+		if len(users) != len(expected) {
+			t.Fatalf("at %s got %v, want %v", at, users, expected)
+		}
+		for i := range users {
+			if users[i].ID != expected[i] {
+				t.Fatalf("at %s got %v, want %v", at, users, expected)
+			}
+		}
+	}
+	yesterday := data.credential("alice", start)
+	today := start.Add(time.Minute)
+	current := data.credential("alice", today)
+	check(today, current, yesterday, "alice")
+	tomorrow := today.Add(24 * time.Hour)
+	check(tomorrow, data.credential("alice", tomorrow), current)
+	data.RotateUID = false
+	data.RotationChangedAt = today
+	check(today, "alice", current, yesterday)
+	check(tomorrow, "alice")
+}
+
 func TestHysteria2(t *testing.T) {
 	binary := os.Getenv("EZ_X_TEST_XRAY")
 	if binary == "" {
@@ -222,7 +258,7 @@ func TestHysteria2(t *testing.T) {
 	must(t, err)
 	must(t, m.SetConfiguration(cfg))
 	must(t, m.SetPanelSettings(panel))
-	must(t, m.SaveClient("", ClientInput{Name: "alice", Inbounds: []string{"HYSTERIA2_TLS"}}))
+	must(t, m.SaveClient("", ClientInput{Name: "alice", Inbounds: []string{"LV_Hysteria2"}}))
 	view := m.Clients()[0]
 	links, err := m.Subscription(strings.TrimPrefix(view.Subscription, "/sub/"), "")
 	must(t, err)
@@ -267,6 +303,9 @@ func TestHysteria2(t *testing.T) {
 		t.Fatal("Hysteria2 proxy failed: ", m.core.output.String())
 	}
 	must(t, m.SetIPBlocked("::ffff:127.0.0.1", true))
+	if _, err := os.Stat(filepath.Join(os.Getenv("XRAY_LOCATION_ASSET"), "ez-x-countries.dat")); err == nil {
+		must(t, m.SetCountriesBlocked([]string{"IR", "UA"}, true))
+	}
 	reloaded, err := newState(m.path, panel.Domain)
 	must(t, err)
 	if len(reloaded.BlockedIPs) != 1 || reloaded.BlockedIPs[0] != "127.0.0.1" {

@@ -19,6 +19,7 @@ const navItems: NavItem[] = [
   { path: '/nodes', key: 'nav.nodes', icon: icons.nodes },
   { path: '/inbounds', key: 'nav.inbounds', icon: icons.inbounds },
   { path: '/clients', key: 'nav.clients', icon: icons.clients },
+  { path: '/geo', key: 'ipDash.menu', icon: icons.nodes },
   { path: '/settings', key: 'nav.settings', icon: icons.settings },
 ]
 
