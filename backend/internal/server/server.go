@@ -16,7 +16,6 @@ import (
 	"sync"
 	"time"
 
-	"vlesspanel/backend/internal/article"
 	"vlesspanel/backend/internal/auth"
 	"vlesspanel/backend/internal/config"
 	"vlesspanel/backend/internal/standalone"
@@ -172,6 +171,15 @@ func (s *Server) routes(dist embed.FS) {
 	mux.HandleFunc("POST /api/dashboard/ips/{id}/geo", s.auth.Require(s.handleScanIPGeo))
 	mux.HandleFunc("POST /api/clients/{id}/reset-devices", s.auth.Require(s.handleClientAction("devices")))
 	mux.HandleFunc("GET /sub/{token}", s.handleSubscription)
+	mux.HandleFunc("GET /api/branding", s.handleBranding)
+	mux.HandleFunc("PUT /api/branding", s.auth.Require(s.handleSetBranding))
+	mux.HandleFunc("GET /api/settings/self-sni", s.auth.Require(s.handleSelfSNISettings))
+	mux.HandleFunc("PUT /api/settings/self-sni", s.auth.Require(s.handleSelfSNISettings))
+	mux.HandleFunc("GET /api/settings/subscription", s.auth.Require(s.handleSubscriptionSettings))
+	mux.HandleFunc("PUT /api/settings/subscription", s.auth.Require(s.handleSubscriptionSettings))
+	mux.HandleFunc("GET /api/inbounds/external", s.auth.Require(s.handleExternalInbounds))
+	mux.HandleFunc("PUT /api/inbounds/external", s.auth.Require(s.handleExternalInbounds))
+	mux.HandleFunc("POST /api/inbounds/external/import", s.auth.Require(s.handleImportExternal))
 	mux.HandleFunc("GET /api/settings", s.auth.Require(s.handleSettings))
 	mux.HandleFunc("PUT /api/settings", s.auth.Require(s.handleSetSettings))
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
@@ -182,10 +190,7 @@ func (s *Server) routes(dist embed.FS) {
 		writeJSON(w, http.StatusAccepted, map[string]bool{"restarting": true})
 		s.restartOnce.Do(func() { close(s.restart) })
 	}))
-	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Write([]byte(article.HTML))
-	})
+	mux.HandleFunc("GET /{$}", s.handleSelfSNI)
 	mux.Handle("GET /panel/", http.StripPrefix("/panel", spaHandler(dist)))
 	s.mux = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		panel := s.xray.PanelSettings()
@@ -318,7 +323,7 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 			HTTPSActive   bool   `json:"https_active"`
 		}{
 			PanelSettings: s.xray.PanelSettings(),
-			Name:          "EZ-X", Listen: s.cfg.Listen, AdminUsername: s.auth.Username(),
+			Name:          s.xray.PanelName(), Listen: s.cfg.Listen, AdminUsername: s.auth.Username(),
 			HTTPSActive: s.tlsConfig != nil,
 		},
 		"xray": s.xray.Status(),

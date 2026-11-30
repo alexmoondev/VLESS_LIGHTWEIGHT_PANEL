@@ -3,6 +3,8 @@ import { icons } from '../icons'
 import { esc, $ } from '../util'
 import { api, ApiError } from '../api'
 import type { PanelSettings } from '../types'
+import { setPanelName } from '../branding'
+import { apiReference } from './api-reference'
 
 const tr = (key: string) => esc(i18n.t('standalone.' + key))
 
@@ -26,6 +28,14 @@ export function renderSettings(container: HTMLElement): void {
         </select>
       </div>
     </div>
+
+    <form class="card settings-section" data-branding>
+      <label class="field"><span>${esc(i18n.t('settings.panelName'))}</span>
+        <input name="name" maxlength="80" placeholder="EZ-X" disabled>
+      </label>
+      <button class="btn primary" type="submit" disabled>${tr('save')}</button>
+      <p data-branding-message role="status" hidden></p>
+    </form>
 
     <form class="card settings-section" id="panel-network">
       <h2>${tr('panelTLS')}</h2>
@@ -80,7 +90,11 @@ export function renderSettings(container: HTMLElement): void {
           ${esc(i18n.t('settings.saveCreds'))}
         </button>
       </form>
-    </div>`
+    </div>
+    <details class="card settings-section api-reference">
+      <summary>${esc(i18n.t('settings.apiReference'))}</summary>
+      <article lang="ru">${apiReference()}</article>
+    </details>`
 
   const select = $('#lang-select', container) as HTMLSelectElement
   select.value = i18n.lang
@@ -136,6 +150,10 @@ export function renderSettings(container: HTMLElement): void {
   })
 
   const network = $<HTMLFormElement>('#panel-network', container)
+  const branding = $<HTMLFormElement>('[data-branding]', container)
+  const nameInput = $<HTMLInputElement>('[name=name]', branding)
+  const nameSubmit = $<HTMLButtonElement>('[type=submit]', branding)
+  const nameMessage = $('[data-branding-message]', branding)
   const networkFields = $<HTMLFieldSetElement>('fieldset', network)
   const domain = $<HTMLInputElement>('[name=domain]', network)
   const cert = $<HTMLInputElement>('[name=certificate_path]', network)
@@ -159,7 +177,6 @@ export function renderSettings(container: HTMLElement): void {
     domainOnly.checked = s.panel.domain_only
     https.checked = s.panel.direct_https
     $('#settings-kv', container).innerHTML = `
-      <div><dt>${esc(i18n.t('settings.panelName'))}</dt><dd>${esc(s.panel.name)}</dd></div>
       <div><dt>${esc(i18n.t('settings.listen'))}</dt><dd><code>${s.panel.https_active ? 'HTTPS · ' : ''}${esc(s.panel.listen)}</code></dd></div>
       <div><dt>${esc(i18n.t('settings.adminUser'))}</dt><dd>${esc(s.panel.admin_username)}</dd></div>
       <div>
@@ -167,6 +184,24 @@ export function renderSettings(container: HTMLElement): void {
         <dd>${icons.nodes(14)} ${s.xray.installed ? esc(s.xray.version) : ''} <span class="pill ${s.xray.state === 'online' ? 'ok' : 'err'}">${esc(i18n.t('standalone.' + s.xray.state))}</span></dd>
       </div>`
   }
+
+  branding.addEventListener('submit', async (event) => {
+    event.preventDefault()
+    nameInput.disabled = nameSubmit.disabled = true
+    try {
+      const { name } = await api.saveBranding(nameInput.value)
+      setPanelName(name)
+      nameInput.value = name
+      nameMessage.textContent = i18n.t('standalone.saved')
+      nameMessage.className = 'muted'
+    } catch (error) {
+      nameMessage.textContent = (error as Error).message
+      nameMessage.className = 'standalone-error'
+    } finally {
+      nameMessage.hidden = false
+      nameInput.disabled = nameSubmit.disabled = false
+    }
+  })
 
   network.addEventListener('submit', async (event) => {
     event.preventDefault()
@@ -203,6 +238,8 @@ export function renderSettings(container: HTMLElement): void {
   })
   void api.settings().then((settings) => {
     showPanel(settings)
+    nameInput.value = settings.panel.name
+    nameInput.disabled = nameSubmit.disabled = false
     networkFields.disabled = false
   }).catch((error: Error) => showNetworkMessage(error.message, true))
 }

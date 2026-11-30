@@ -171,7 +171,7 @@ func (m *Manager) commit(next state, validate bool) error {
 	if next.Domain == "" {
 		for _, client := range next.Clients {
 			for _, tag := range client.Inbounds {
-				if !strings.HasPrefix(tag, nodeInboundPrefix) {
+				if !strings.HasPrefix(tag, nodeInboundPrefix) && !strings.HasPrefix(tag, externalInboundPrefix) {
 					return errors.New("configure the panel domain before assigning local inbounds")
 				}
 			}

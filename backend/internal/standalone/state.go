@@ -22,13 +22,14 @@ var (
 )
 
 type ClientInput struct {
-	Name         string     `json:"name"`
-	TrafficLimit int64      `json:"traffic_limit"`
-	IPLimit      int        `json:"ip_limit"`
-	HWIDLimit    int        `json:"hwid_limit"`
-	ExpiresAt    *time.Time `json:"expires_at"`
-	ResetDays    int        `json:"reset_days"`
-	Inbounds     []string   `json:"inbounds"`
+	Name              string     `json:"name"`
+	SubscriptionTitle string     `json:"subscription_title,omitempty"`
+	TrafficLimit      int64      `json:"traffic_limit"`
+	IPLimit           int        `json:"ip_limit"`
+	HWIDLimit         int        `json:"hwid_limit"`
+	ExpiresAt         *time.Time `json:"expires_at"`
+	ResetDays         int        `json:"reset_days"`
+	Inbounds          []string   `json:"inbounds"`
 }
 
 type device struct {
@@ -87,12 +88,16 @@ type state struct {
 	RotationChangedAt time.Time `json:"rotation_changed_at,omitempty"`
 	Configuration
 	PanelTLS
-	Clients          []Client `json:"clients"`
-	BlockedIPs       []string `json:"blocked_ips,omitempty"`
-	BlockedCountries []string `json:"blocked_countries,omitempty"`
-	Nodes            []Node   `json:"nodes,omitempty"`
-	replica          bool
-	leaseUntil       time.Time
+	PanelName              string                 `json:"panel_name,omitempty"`
+	SelfSNIHTML            string                 `json:"self_sni_html,omitempty"`
+	SubscriptionAppearance SubscriptionAppearance `json:"subscription_appearance,omitzero"`
+	ExternalInbounds       []ExternalInbound      `json:"external_inbounds,omitempty"`
+	Clients                []Client               `json:"clients"`
+	BlockedIPs             []string               `json:"blocked_ips,omitempty"`
+	BlockedCountries       []string               `json:"blocked_countries,omitempty"`
+	Nodes                  []Node                 `json:"nodes,omitempty"`
+	replica                bool
+	leaseUntil             time.Time
 }
 
 type PanelTLS struct {
@@ -213,6 +218,16 @@ func save(path string, data state) error {
 	return os.Rename(file.Name(), path)
 }
 
+// saveState persists changes that do not alter the local Xray runtime.
+// The caller holds m.mu.
+func (m *Manager) saveState(next state) error {
+	if err := save(m.path, next); err != nil {
+		return err
+	}
+	m.state = next
+	return nil
+}
+
 func cloneState(data state) state {
 	data.Clients = slices.Clone(data.Clients)
 	for i := range data.Clients {
@@ -223,10 +238,14 @@ func cloneState(data state) state {
 	return data
 }
 
-func validateClient(cfg Configuration, nodes []Node, input *ClientInput) error {
+func validateClient(cfg Configuration, nodes []Node, external []ExternalInbound, input *ClientInput) error {
 	input.Name = strings.TrimSpace(input.Name)
 	if input.Name == "" || len(input.Name) > 128 {
 		return errors.New("username must be between 1 and 128 bytes")
+	}
+	input.SubscriptionTitle = strings.TrimSpace(input.SubscriptionTitle)
+	if !validateTitle(input.SubscriptionTitle) {
+		return errors.New("subscription title must be a single line of up to 80 characters")
 	}
 	if input.TrafficLimit < 0 || input.IPLimit < 0 || input.HWIDLimit < 0 || input.HWIDLimit > 1000 || input.ResetDays < 0 || input.ResetDays > 3650 {
 		return errors.New("invalid traffic, IP, HWID or reset limit")
@@ -252,6 +271,9 @@ func validateClient(cfg Configuration, nodes []Node, input *ClientInput) error {
 		for tag := range node.Catalog {
 			tags[nodeInboundKey(node.ID, tag)] = true
 		}
+	}
+	for _, entry := range external {
+		tags[externalInboundKey(entry.ID)] = true
 	}
 	for _, tag := range input.Inbounds {
 		if !tags[tag] {
@@ -332,7 +354,7 @@ func (m *Manager) SetConfiguration(cfg Configuration) error {
 				continue
 			}
 		}
-		if err := validateClient(cfg, nil, &input); err != nil {
+		if err := validateClient(cfg, nil, m.state.ExternalInbounds, &input); err != nil {
 			return fmt.Errorf("%s: %w", c.Name, err)
 		}
 	}
@@ -398,7 +420,7 @@ func (m *Manager) SetIPBlocked(address string, blocked bool) error {
 func (m *Manager) SaveClient(id string, input ClientInput) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if err := validateClient(m.state.Configuration, m.state.Nodes, &input); err != nil {
+	if err := validateClient(m.state.Configuration, m.state.Nodes, m.state.ExternalInbounds, &input); err != nil {
 		return err
 	}
 	if err := m.refresh(false); err != nil {
@@ -495,19 +517,24 @@ func (m *Manager) CombinedSubscription(token, hwid string) (Subscription, error)
 	}
 	allowed := func(c Client) bool {
 		now := time.Now()
-		return !c.expired(now) && (len(result.Nodes) > 0 || (m.state.Domain != "" && c.active(now)))
+		return !c.expired(now) && (len(result.Nodes) > 0 || (c.active(now) &&
+			(m.state.Domain != "" || len(m.state.externalLinks(c.Inbounds)) > 0)))
 	}
 	if !allowed(client) {
 		return Subscription{}, ErrAccess
 	}
 	linksFor := func(id string) (Subscription, error) {
 		result.DeviceID = id
-		if m.state.Domain == "" || !client.active(time.Now()) {
+		if !client.active(time.Now()) {
 			result.Links = nil
 			return result, nil
 		}
 		var err error
-		result.Links, err = proxyLinksAt(m.state, client, id, m.credentialTime())
+		result.Links = nil
+		if m.state.Domain != "" {
+			result.Links, err = proxyLinksAt(m.state, client, id, m.credentialTime())
+		}
+		result.Links = append(result.Links, m.state.externalLinks(client.Inbounds)...)
 		return result, err
 	}
 	if client.HWIDLimit == 0 {

@@ -77,7 +77,7 @@ func (m *Manager) AddNode(node Node) error {
 	node.ID = randomUUID()
 	next := m.state
 	next.Nodes = append(slices.Clone(next.Nodes), node)
-	return m.saveNodeState(next)
+	return m.saveState(next)
 }
 
 func (m *Manager) UpdateNodeCatalog(id string, catalog map[string]Inbound) error {
@@ -93,7 +93,7 @@ func (m *Manager) UpdateNodeCatalog(id string, catalog map[string]Inbound) error
 	next := m.state
 	next.Nodes = slices.Clone(next.Nodes)
 	next.Nodes[index].Catalog = catalog
-	return m.saveNodeState(next)
+	return m.saveState(next)
 }
 
 func (m *Manager) RemoveNode(id string) error {
@@ -110,15 +110,7 @@ func (m *Manager) RemoveNode(id string) error {
 	}
 	next := m.state
 	next.Nodes = slices.Delete(slices.Clone(next.Nodes), index, index+1)
-	return m.saveNodeState(next)
-}
-
-func (m *Manager) saveNodeState(next state) error {
-	if err := save(m.path, next); err != nil {
-		return err
-	}
-	m.state = next
-	return nil
+	return m.saveState(next)
 }
 
 func (m *Manager) InboundChoices(inbounds []Inbound) []InboundChoice {
@@ -134,6 +126,11 @@ func (m *Manager) InboundChoices(inbounds []Inbound) []InboundChoice {
 		for _, tag := range slices.Sorted(maps.Keys(node.Catalog)) {
 			choices = append(choices, InboundChoice{Inbound: node.Catalog[tag], Key: nodeInboundKey(node.ID, tag), NodeName: node.Name})
 		}
+	}
+	for _, entry := range m.state.ExternalInbounds {
+		choices = append(choices, InboundChoice{
+			Inbound: Inbound{Tag: entry.Name, Protocol: "external"}, Key: externalInboundKey(entry.ID),
+		})
 	}
 	return choices
 }
@@ -157,6 +154,7 @@ func (m *Manager) NodeSnapshot(id, clientID, deviceID string) (Node, NodeSnapsho
 		}
 		replica := NodeClient{ClientInput: client.ClientInput, ID: nodeID(client.ID), TrafficReset: client.TrafficReset}
 		replica.Inbounds = tags
+		replica.SubscriptionTitle = ""
 		for _, device := range client.Devices {
 			replica.Devices = append(replica.Devices, nodeID(device.ID))
 		}
@@ -211,7 +209,7 @@ func (m *Manager) InitializeNode(sni, target, cert, key string) error {
 	if _, err := validateConfiguration(&next.Configuration); err != nil {
 		return err
 	}
-	return m.saveNodeState(next)
+	return m.saveState(next)
 }
 
 func (m *Manager) NodeCatalog() map[string]Inbound {
@@ -263,7 +261,7 @@ func (m *Manager) ApplyNodeSnapshot(ctx context.Context, snapshot NodeSnapshot) 
 	}
 	now := time.Now()
 	for _, input := range snapshot.Clients {
-		if err := validateClient(next.Configuration, nil, &input.ClientInput); err != nil {
+		if err := validateClient(next.Configuration, nil, nil, &input.ClientInput); err != nil {
 			return nil, err
 		}
 		client := existing[input.ID]

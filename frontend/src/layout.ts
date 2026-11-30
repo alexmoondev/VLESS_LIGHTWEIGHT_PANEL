@@ -2,6 +2,7 @@ import { i18n } from './i18n'
 import { icons } from './icons'
 import { api } from './api'
 import { esc, $ } from './util'
+import { panelName } from './branding'
 
 export interface Shell {
   content: HTMLElement
@@ -19,6 +20,8 @@ const navItems: NavItem[] = [
   { path: '/nodes', key: 'nav.nodes', icon: icons.nodes },
   { path: '/inbounds', key: 'nav.inbounds', icon: icons.inbounds },
   { path: '/clients', key: 'nav.clients', icon: icons.clients },
+  { path: '/subscription', key: 'custom.subscription', icon: icons.clients },
+  { path: '/self-sni', key: 'custom.selfSNI', icon: icons.inbounds },
   { path: '/geo', key: 'ipDash.menu', icon: icons.nodes },
   { path: '/settings', key: 'nav.settings', icon: icons.settings },
 ]
@@ -31,8 +34,7 @@ export function buildShell(root: HTMLElement, currentPath: string, username: str
       <aside class="sidebar">
         <div class="brand">
           <span class="brand-logo">${icons.nodes(22)}</span>
-          <span class="brand-name">${esc(i18n.t('brand'))}</span>
-          <span class="brand-badge">Standalone</span>
+          <span class="brand-name" data-panel-brand>${esc(panelName())}</span>
         </div>
         <nav class="nav">
           ${navItems

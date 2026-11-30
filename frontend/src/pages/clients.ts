@@ -62,7 +62,7 @@ export function renderClients(container: HTMLElement): () => void {
 
   function updateInbounds(config: { domain: string; choices: InboundChoice[] }): boolean {
     const managed = config.choices.filter((inbound) =>
-      inbound.protocol === 'vless' || (inbound.protocol === 'hysteria' && inbound.panelManaged))
+      inbound.protocol === 'external' || inbound.protocol === 'vless' || (inbound.protocol === 'hysteria' && inbound.panelManaged))
     const changed = config.domain !== domain || JSON.stringify(managed) !== JSON.stringify(inbounds)
     inbounds = managed
     domain = config.domain
@@ -139,6 +139,7 @@ export function renderClients(container: HTMLElement): () => void {
         <td>${client.inbounds.map((tag) => `<code>${esc(inboundName(tag))}</code>`).join('<br>')}</td>
         <td><div class="standalone-actions">
           <button class="btn small" type="button" data-action="copy">${tr('copy')}</button>
+          <a class="btn ghost small" href="${esc(subscriptionURL(client))}" target="_blank" rel="noopener noreferrer">${esc(i18n.t('custom.openSubscription'))}</a>
           <button class="btn ghost small" type="button" data-action="edit">${tr('edit')}</button>
         </div></td>
       </tr>`
@@ -154,6 +155,7 @@ export function renderClients(container: HTMLElement): () => void {
         <h2>${tr(client ? 'editClient' : 'addClient')}</h2>
         <div class="standalone-fields">
           <label class="field"><span>${tr('name')}</span><input name="name" required maxlength="128" autofocus value="${esc(client?.name ?? '')}"></label>
+          <label class="field"><span>${esc(i18n.t('custom.clientTitle'))}</span><input name="subscription_title" maxlength="80" value="${esc(client?.subscription_title ?? '')}"></label>
           <label class="field"><span>${tr('expires')}</span><input name="expires" type="datetime-local" value="${localDate(client?.expires_at)}"></label>
           ${numberField('trafficLimit', client ? client.traffic_limit / GiB : 0, 'any')}
           ${numberField('ipLimit', client?.ip_limit ?? 0)}
@@ -165,7 +167,7 @@ export function renderClients(container: HTMLElement): () => void {
           ${inbounds.map((inbound) => `<label>
             <input type="checkbox" name="inbounds" value="${esc(inbound.key)}"
               ${(client ? client.inbounds.includes(inbound.key) : inbounds.length === 1) ? 'checked' : ''}>
-            <span>${esc(inboundName(inbound.key))} · ${inbound.port}</span>
+            <span>${esc(inboundName(inbound.key))} · ${inbound.protocol === 'external' ? esc(i18n.t('custom.externalLabel')) : inbound.port}</span>
           </label>`).join('')}
         </fieldset>
         <div class="standalone-toolbar">
@@ -196,6 +198,7 @@ export function renderClients(container: HTMLElement): () => void {
       }
       const input: ClientInput = {
         name: String(data.get('name') ?? ''),
+        subscription_title: String(data.get('subscription_title') ?? ''),
         expires_at: expires ? new Date(expires).toISOString() : null,
         traffic_limit: limit,
         ip_limit: Number(data.get('ipLimit')),
@@ -247,10 +250,14 @@ export function renderClients(container: HTMLElement): () => void {
     }
   }
 
-  async function copySubscription(client: Client): Promise<void> {
+  function subscriptionURL(client: Client): string {
     const sameHTTPSHost = location.protocol === 'https:' && location.hostname === domain
     const origin = !domain || sameHTTPSHost ? location.origin : 'https://' + domain
-    const link = new URL(client.subscription, origin).href
+    return new URL(client.subscription, origin).href
+  }
+
+  async function copySubscription(client: Client): Promise<void> {
+    const link = subscriptionURL(client)
     try {
       await navigator.clipboard.writeText(link)
       showMessage(i18n.t('standalone.copied'))

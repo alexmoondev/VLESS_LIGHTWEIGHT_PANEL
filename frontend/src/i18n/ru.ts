@@ -1,5 +1,29 @@
 export const ru = {
   brand: 'EZ-X',
+  custom: {
+    selfSNI: 'Self-SNI',
+    selfSNIHelp: 'Измените HTML страницы, которая открывается по HTTPS на /. Поддерживаются встроенные CSS и изображения по HTTPS или в самом HTML.',
+    openSelfSNI: 'Открыть страницу',
+    preview: 'Предпросмотр',
+    restoreDefault: 'Восстановить исходную страницу',
+    subscription: 'Страница подписки',
+    openSubscription: 'Открыть страницу',
+    subscriptionHelp: 'Задайте название для VPN-приложений и оформление страницы, которую клиенты открывают в браузере.',
+    subscriptionTitle: 'Название подписки',
+    clientTitle: 'Своё название подписки (необязательно)',
+    description: 'Описание',
+    accent: 'Акцентный цвет',
+    supportURL: 'Ссылка на поддержку',
+    external: 'Внешние входящие',
+    externalLabel: 'Внешний',
+    externalHelp: 'Создайте группу внешних профилей и назначьте её в разделе «Клиенты». Когда поставщик изменит ссылки, обновите их здесь.',
+    externalName: 'Название входящего',
+    proxyLinks: 'Профили VPN, по одной ссылке на строку',
+    importSource: 'HTTPS-ссылка на подписку или содержимое в Base64',
+    importLinks: 'Заменить список импортом',
+    importDone: 'В черновике теперь импортированные ссылки.',
+    addExternal: 'Добавить внешний входящий',
+  },
   ipDash: {
     menu: 'ГЕО-фильтр',
     title: 'IP-адреса клиентов',
@@ -126,7 +150,7 @@ export const ru = {
   },
   dash: {
     title: 'Дашборд',
-    subtitle: 'Обзор ресурсов сервера (Standalone)',
+    subtitle: 'Обзор ресурсов сервера',
     cpu: 'Процессор',
     cpuInfo: 'Модель',
     cores: 'Ядер',
@@ -144,7 +168,6 @@ export const ru = {
   nodes: {
     title: 'Ноды',
     local: 'Локальная нода',
-    standalone: 'Standalone',
     statusOnline: 'В сети',
     host: 'Хост',
     type: 'Тип',
@@ -166,7 +189,6 @@ export const ru = {
     empty: 'Пока нет данных',
     comingSoon: 'Раздел в разработке',
     comingSoonDesc: 'Функциональность этого раздела появится на следующих этапах разработки.',
-    nodeStandalone: 'Standalone-нода',
   },
   inbounds: {
     title: 'Входящие',
@@ -177,6 +199,7 @@ export const ru = {
     desc: 'Пользователи и их ключи доступа.',
   },
   settings: {
+    apiReference: 'Документация API',
     title: 'Настройки',
     panelName: 'Название панели',
     listen: 'Адрес и порт',

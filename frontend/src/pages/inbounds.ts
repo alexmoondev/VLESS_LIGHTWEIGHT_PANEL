@@ -12,7 +12,8 @@ export function renderInbounds(container: HTMLElement, nodeId?: string): () => v
   container.innerHTML = `
     <header class="page-header standalone-toolbar">
       <h1>${esc(i18n.t(nodeId ? 'nodes.remoteInbounds' : 'inbounds.title'))}</h1>
-      ${nodeId ? `<a class="btn ghost" href="#/nodes">${esc(i18n.t('nodes.title'))}</a>` : ''}
+      ${nodeId ? `<a class="btn ghost" href="#/nodes">${esc(i18n.t('nodes.title'))}</a>`
+        : `<a class="btn" href="#/inbounds/external">${esc(i18n.t('custom.external'))}</a>`}
     </header>
     <div data-content class="muted">${esc(i18n.t('common.loading'))}</div>`
   const content = $('[data-content]', container)

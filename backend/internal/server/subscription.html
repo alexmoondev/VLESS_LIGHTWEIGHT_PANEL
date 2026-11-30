@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="{{.Lang}}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{.Title}}</title>
+  <style>
+    :root { color-scheme: dark; font: 16px/1.5 system-ui, sans-serif; color: #ecedf5; background: #101117; }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 2rem 1rem; min-height: 100dvh; display: grid; place-items: center; }
+    main { width: min(100%, 38rem); border: 1px solid #323440; border-top: 5px solid var(--accent); border-radius: 1.25rem; padding: clamp(1.25rem, 5vw, 2.5rem); background: #191b25; }
+    h1 { margin: .25rem 0 1rem; font-size: clamp(1.8rem, 6vw, 2.75rem); line-height: 1.12; overflow-wrap: anywhere; }
+    p { margin: .5rem 0; }
+    .type, dt, p { color: #babccb; }
+    .description { white-space: pre-wrap; overflow-wrap: anywhere; }
+    dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: .75rem; margin: 1.5rem 0; }
+    dl div { background: #222432; border-radius: .6rem; padding: .75rem; min-width: 0; }
+    dt { font-size: .85rem; } dd { margin: .2rem 0 0; overflow-wrap: anywhere; }
+    .copy { display: flex; flex-wrap: wrap; gap: .5rem; margin: 1rem 0; }
+    input, button { font: inherit; border-radius: .6rem; padding: .6rem .8rem; }
+    input { flex: 1 1 14rem; min-width: 0; color: inherit; background: #101117; border: 1px solid #3a3d4d; }
+    button { color: inherit; background: #272a39; border: 1px solid #aeb1c5; cursor: pointer; }
+    a { color: #d3d5ff; display: inline-block; margin-top: .75rem; }
+  </style>
+</head>
+<body>
+  <main style="--accent: {{.Accent}}">
+    <div class="type">{{.Labels.Type}}</div>
+    <h1>{{.Title}}</h1>
+    {{if .Description}}<p class="description">{{.Description}}</p>{{end}}
+    <dl>
+      <div><dt>{{.Labels.Account}}</dt><dd>{{.ClientName}}</dd></div>
+      <div><dt>{{.Labels.Status}}</dt><dd>{{.StatusLabel}}</dd></div>
+      <div><dt>{{.Labels.Traffic}}</dt><dd>{{.TrafficLabel}}</dd></div>
+      <div><dt>{{.Labels.Expires}}</dt><dd>{{.Expiry}}</dd></div>
+    </dl>
+    <p>{{.Labels.HowTo}}</p>
+    {{if .HWIDRequired}}<p>{{.Labels.HWID}}</p>{{end}}
+    <div class="copy">
+      <input id="url" aria-label="URL" readonly>
+      <button id="copy" type="button" data-copied="{{.Labels.Copied}}">{{.Labels.Copy}}</button>
+    </div>
+    {{if .SupportURL}}<a href="{{.SupportURL}}" rel="noreferrer">{{.Labels.Support}}</a>{{end}}
+  </main>
+  <script nonce="{{.Nonce}}">
+    const url = document.querySelector('#url');
+    const button = document.querySelector('#copy');
+    url.value = location.origin + location.pathname;
+    button.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(url.value);
+        button.textContent = button.dataset.copied;
+      } catch {
+        url.focus();
+        url.select();
+      }
+    });
+  </script>
+</body>
+</html>

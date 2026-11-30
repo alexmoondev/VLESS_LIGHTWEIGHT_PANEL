@@ -1,5 +1,5 @@
 [Unit]
-Description=EZ-X Standalone
+Description=EZ-X Panel
 Wants=network-online.target
 After=network-online.target
 

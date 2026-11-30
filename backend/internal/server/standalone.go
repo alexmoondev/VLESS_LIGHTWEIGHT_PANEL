@@ -105,9 +105,15 @@ func (s *Server) clientResult(w http.ResponseWriter, r *http.Request, err error)
 func (s *Server) handleSubscription(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("Vary", "Accept")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 	if r.Method != http.MethodGet {
 		w.Header().Set("Allow", "GET")
 		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	if r.URL.Query().Get("format") != "raw" && acceptsSubscriptionHTML(r.Header.Values("Accept")) {
+		s.handleSubscriptionPage(w, r)
 		return
 	}
 	subscription, err := s.xray.CombinedSubscription(r.PathValue("token"), r.Header.Get("X-HWID"))
@@ -130,8 +136,12 @@ func (s *Server) handleSubscription(w http.ResponseWriter, r *http.Request) {
 	case len(links) == 0:
 		httpError(w, http.StatusNotFound, "no configured inbound available for this subscription")
 	default:
-		if s.xray.PanelSettings().RotateUID {
-			w.Header().Set("Profile-Update-Interval", "1")
+		if details, err := s.xray.SubscriptionDetails(r.PathValue("token")); err == nil {
+			w.Header().Set("Profile-Title", "base64:"+base64.StdEncoding.EncodeToString([]byte(details.Title)))
+			w.Header().Set("Subscription-Userinfo", subscriptionUserinfo(details))
+			if details.RotateUID {
+				w.Header().Set("Profile-Update-Interval", "1")
+			}
 		}
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		_, _ = io.WriteString(w, base64.StdEncoding.EncodeToString([]byte(strings.Join(links, "\n"))))

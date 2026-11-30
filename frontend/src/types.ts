@@ -103,12 +103,26 @@ export interface InboundResponse extends XrayConfiguration {
 
 export interface ClientInput {
   name: string
+  subscription_title?: string
   traffic_limit: number
   ip_limit: number
   hwid_limit: number
   expires_at: string | null
   reset_days: number
   inbounds: string[]
+}
+
+export interface SubscriptionAppearance {
+  title: string
+  description: string
+  accent: string
+  support_url: string
+}
+
+export interface ExternalInbound {
+  id?: string
+  name: string
+  links: string[]
 }
 
 export interface Client extends ClientInput {

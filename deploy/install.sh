@@ -14,6 +14,7 @@ case $mode in
         printf '  sudo --preserve-env=SSH_CONNECTION bash deploy/install.sh\n'
         printf '  sudo bash deploy/install.sh --update\n'
         printf '  sudo bash deploy/install.sh --sync-certificates\n'
+        printf 'По умолчанию сборка ведётся в /var/tmp. Чтобы выбрать другой каталог, задайте TMPDIR.\n'
         exit 0
         ;;
     install|--update|--sync-certificates) ;;
@@ -97,12 +98,21 @@ if [[ $mode == install ]]; then
     done
 fi
 
-work=$(mktemp -d)
+tmp_root=$(CDPATH= cd -- "${TMPDIR:-/var/tmp}" && pwd -P) ||
+    die "Временный каталог недоступен: ${TMPDIR:-/var/tmp}"
+work=$(mktemp -d -- "$tmp_root/ez-x.XXXXXXXX") ||
+    die "Не удалось создать рабочий каталог в $tmp_root. Проверьте свободное место и inode."
+build_dir=$work/build
 list_server=
 update_pending=false
 cleanup() {
     local result=$?
     if [[ -n $list_server ]]; then kill "$list_server" 2>/dev/null || true; fi
+    if (( result != 0 )); then
+        printf '\nСвободное место и inode на файловых системах установщика:\n' >&2
+        df -hP -- "$work" /etc /usr/local /var /var/cache/apt /var/lib/apt /opt >&2 || true
+        df -iP -- "$work" /etc /usr/local /var /var/cache/apt /var/lib/apt /opt >&2 || true
+    fi
     if $update_pending && ! rollback_update; then
         printf 'Откат не завершён. Резервная копия доступна в %s.\n' "$work/backup" >&2
         exit 1
@@ -142,38 +152,54 @@ dns_ready() {
 
 install_go() {
     local version archive checksum
-    [[ ! -x $work/go/bin/go ]] || return 0
+    [[ ! -x $build_dir/go/bin/go ]] || return 0
+    mkdir -p "$build_dir/go-tmp"
     version=$(awk '$1 == "go" {print $2}' "$source_dir/backend/go.mod")
     [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die 'Не удалось прочитать версию Go из go.mod.'
     archive=go${version}.linux-${arch}.tar.gz
-    download 'https://go.dev/dl/?mode=json&include=all' "$work/go-releases.json"
-    checksum=$(jq -er --arg file "$archive" '[.[].files[] | select(.filename == $file)][0].sha256' "$work/go-releases.json")
-    download "https://go.dev/dl/$archive" "$work/$archive"
-    verify_sha "$checksum" "$work/$archive" || die 'SHA256 архива Go не совпала.'
-    tar -xzf "$work/$archive" -C "$work"
-    export PATH="$work/go/bin:$PATH"
+    download 'https://go.dev/dl/?mode=json&include=all' "$build_dir/go-releases.json"
+    checksum=$(jq -er --arg file "$archive" '[.[].files[] | select(.filename == $file)][0].sha256' "$build_dir/go-releases.json")
+    download "https://go.dev/dl/$archive" "$build_dir/$archive"
+    verify_sha "$checksum" "$build_dir/$archive" || die 'SHA256 архива Go не совпала.'
+    tar -xzf "$build_dir/$archive" -C "$build_dir"
+    rm -f -- "$build_dir/$archive" "$build_dir/go-releases.json"
+}
+
+run_go() {
+    GOCACHE="$build_dir/go-cache" GOMODCACHE="$build_dir/go-modules" GOTMPDIR="$build_dir/go-tmp" \
+        "$build_dir/go/bin/go" "$@"
 }
 
 build_panel() {
-    local node_url node_sha node_archive node_release
-    install_go
+    local node_url node_sha node_archive node_release node_dir
+    mkdir -p "$build_dir/src/frontend" "$build_dir/src/backend/web" "$build_dir/src/docs"
+    cp "$source_dir/docs/API.md" "$build_dir/src/docs/"
     node_url=https://nodejs.org/dist/latest-v22.x
-    download "$node_url/SHASUMS256.txt" "$work/node-shas"
-    read -r node_sha node_archive < <(awk -v arch="$node_arch" '$2 ~ ("^node-v22\\.[0-9]+\\.[0-9]+-linux-" arch "\\.tar\\.xz$") {print; exit}' "$work/node-shas") ||
+    download "$node_url/SHASUMS256.txt" "$build_dir/node-shas"
+    read -r node_sha node_archive < <(awk -v arch="$node_arch" '$2 ~ ("^node-v22\\.[0-9]+\\.[0-9]+-linux-" arch "\\.tar\\.xz$") {print; exit}' "$build_dir/node-shas") ||
         die 'Архив Node.js для этой архитектуры отсутствует в списке контрольных сумм.'
     node_release=${node_archive#node-}
-    download "https://nodejs.org/dist/${node_release%-linux-*}/$node_archive" "$work/$node_archive"
-    verify_sha "$node_sha" "$work/$node_archive" || die 'SHA256 архива Node.js не совпала.'
-    tar -xJf "$work/$node_archive" -C "$work"
-    export PATH="$work/${node_archive%.tar.xz}/bin:$PATH"
+    node_dir=$build_dir/${node_archive%.tar.xz}
+    download "https://nodejs.org/dist/${node_release%-linux-*}/$node_archive" "$build_dir/$node_archive"
+    verify_sha "$node_sha" "$build_dir/$node_archive" || die 'SHA256 архива Node.js не совпала.'
+    tar -xJf "$build_dir/$node_archive" -C "$build_dir"
+    rm -f -- "$build_dir/$node_archive" "$build_dir/node-shas"
 
-    mkdir -p "$work/src/frontend" "$work/src/backend/web"
     cp -a "$source_dir/frontend/src" "$source_dir/frontend/"*.json "$source_dir/frontend/"*.ts \
-        "$source_dir/frontend/index.html" "$work/src/frontend/"
-    cp -a "$source_dir/backend/cmd" "$source_dir/backend/internal" "$source_dir/backend/"go.{mod,sum} "$work/src/backend/"
-    cp -a "$source_dir/backend/web/web.go" "$work/src/backend/web/"
-    (cd "$work/src/frontend" && npm ci --no-audit --no-fund && npm run build)
-    (cd "$work/src/backend" && CGO_ENABLED=0 go build -mod=readonly -trimpath -ldflags='-s -w' -o "$work/ez-x" ./cmd/server)
+        "$source_dir/frontend/index.html" "$build_dir/src/frontend/"
+    (
+        cd "$build_dir/src/frontend"
+        export PATH="$node_dir/bin:$PATH" npm_config_cache="$build_dir/npm-cache"
+        npm ci --no-audit --no-fund
+        npm run build
+    )
+    rm -rf -- "$node_dir" "$build_dir/npm-cache" "$build_dir/src/frontend"
+
+    install_go
+    cp -a "$source_dir/backend/cmd" "$source_dir/backend/internal" "$source_dir/backend/"go.{mod,sum} "$build_dir/src/backend/"
+    cp -a "$source_dir/backend/web/web.go" "$build_dir/src/backend/web/"
+    (cd "$build_dir/src/backend" && CGO_ENABLED=0 run_go build -mod=readonly -trimpath -ldflags='-s -w' -o "$work/ez-x" ./cmd/server)
+    rm -rf -- "$build_dir"
 }
 
 install_atomic() {
@@ -436,7 +462,7 @@ if ! dns_ready; then
     case $provider in
         agentdomains)
             install_go
-            GOBIN="$work" go install github.com/tashfeenahmed/AgentDomains/cmd/agentdomains@latest
+            GOBIN="$work" run_go install github.com/tashfeenahmed/AgentDomains/cmd/agentdomains@latest
             # CLI may need email verification or an existing claim may need an edit.
             if ! "$work/agentdomains" claim "$name" --email "$email" --domain agentdomains.co \
                 --type A --content "$public_ip" >"$work/agentdomains.log" 2>&1; then
@@ -463,6 +489,7 @@ build_panel
 download "https://github.com/XTLS/Xray-core/releases/download/v26.11.9/$xray_asset" "$work/xray.zip"
 verify_sha "$xray_sha" "$work/xray.zip" || die 'SHA256 архива Xray не совпала.'
 unzip -q "$work/xray.zip" xray geoip.dat geosite.dat -d "$work/xray"
+rm -f -- "$work/xray.zip"
 download_countries "$work/xray/ez-x-countries.dat"
 download "https://github.com/dotX12/traffic-guard/releases/download/0.0.5/traffic-guard-linux-$arch" "$work/traffic-guard"
 verify_sha "$guard_sha" "$work/traffic-guard" || die 'SHA256 TrafficGuard не совпала.'

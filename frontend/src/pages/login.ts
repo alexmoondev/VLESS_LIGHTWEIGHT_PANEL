@@ -2,12 +2,13 @@ import { api, ApiError } from '../api'
 import { i18n } from '../i18n'
 // import { icons } from '../icons'
 import { esc, $ } from '../util'
+import { panelName } from '../branding'
 
 export function renderLogin(root: HTMLElement, onOk: () => void): () => void {
   root.innerHTML = `
     <div class="login-wrap">
       <div class="login-card">
-        <h1>${esc(i18n.t('login.title'))}</h1>
+        <h1 data-panel-brand>${esc(panelName())}</h1>
         <p class="muted">${esc(i18n.t('login.subtitle'))}</p>
         <form id="login-form" novalidate>
           <label class="field">

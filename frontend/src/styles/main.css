@@ -178,6 +178,57 @@ select:focus {
 .settings-section {
   margin-top: 18px;
 }
+.editor-fields {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.editor-text {
+  width: 100%;
+  resize: vertical;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  color: var(--text);
+  background: var(--bg-soft);
+  font: inherit;
+}
+.editor-text.mono {
+  font-family: monospace;
+}
+.self-sni-preview {
+  width: 100%;
+  height: 24rem;
+  background: white;
+  border: 1px solid var(--border);
+}
+.subscription-preview,
+.external-entry {
+  padding: 1rem;
+  border: 1px solid var(--border);
+  background: var(--bg-soft);
+  overflow-wrap: anywhere;
+}
+.subscription-preview {
+  border-top: 4px solid;
+  max-width: 36rem;
+}
+.subscription-preview h2 {
+  font-size: 1.4rem;
+}
+.subscription-preview p {
+  white-space: pre-wrap;
+  margin-bottom: 0;
+}
+.external-list {
+  display: grid;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+[name=accent] {
+  height: 2.65rem;
+  padding: 4px;
+}
 .settings-section fieldset {
   border: 0;
   margin: 14px 0 0;
@@ -475,18 +526,8 @@ textarea.xray-json {
 .brand-name {
   font-weight: 700;
   letter-spacing: 0.2px;
-}
-.brand-badge {
-  margin-left: auto;
-  font-size: 0.62rem;
-  font-weight: 700;
-  letter-spacing: 0.6px;
-  text-transform: uppercase;
-  color: var(--accent-2);
-  border: 1px solid rgba(255, 164, 38, 0.4);
-  background: rgba(255, 164, 38, 0.08);
-  padding: 2px 7px;
-  border-radius: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .nav {
@@ -821,3 +862,8 @@ textarea.xray-json {
     padding: 20px 16px 40px;
   }
 }
+.api-reference summary { cursor: pointer; font-weight: 600; }
+.api-reference article { line-height: 1.6; min-width: 0; overflow-wrap: anywhere; }
+.api-reference pre, .api-table { max-width: 100%; overflow-x: auto; }
+.api-reference pre { padding: 1rem; background: var(--bg); }
+.api-table td, .api-table th { text-align: left; vertical-align: top; white-space: normal; }

@@ -1,4 +1,4 @@
-import type { ClientInput, ClientSnapshot, InboundChoice, InboundResponse, IPDashboard, IPGroup, NodeInfo, PanelSettings, PanelSettingsInput, XrayConfiguration } from './types'
+import type { ClientInput, ClientSnapshot, ExternalInbound, InboundChoice, InboundResponse, IPDashboard, IPGroup, NodeInfo, PanelSettings, PanelSettingsInput, SubscriptionAppearance, XrayConfiguration } from './types'
 
 const inboundPath = (nodeId?: string) => nodeId ? '/api/nodes/' + encodeURIComponent(nodeId) + '/inbounds' : '/api/inbounds'
 
@@ -45,6 +45,10 @@ export const api = {
   logout: () => request<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
 
   me: () => request<{ username: string }>('/api/auth/me'),
+  branding: () => request<{ name: string }>('/api/branding'),
+  saveBranding: (name: string) => request<{ name: string }>('/api/branding', {
+    method: 'PUT', body: JSON.stringify({ name }),
+  }),
 
   changeCredentials: (currentPassword: string, newUsername?: string, newPassword?: string) =>
     request<{ username: string }>('/api/auth/credentials', {
@@ -70,6 +74,13 @@ export const api = {
     method: 'PUT', body: JSON.stringify(config),
   }),
   realityKeys: () => request<{ private_key: string; short_id: string }>('/api/inbounds/reality', { method: 'POST' }),
+  externalInbounds: () => request<{ entries: ExternalInbound[] }>('/api/inbounds/external'),
+  saveExternalInbounds: (entries: ExternalInbound[]) => request<{ entries: ExternalInbound[] }>('/api/inbounds/external', {
+    method: 'PUT', body: JSON.stringify({ entries }),
+  }),
+  importExternal: (source: string) => request<{ links: string[] }>('/api/inbounds/external/import', {
+    method: 'POST', body: JSON.stringify({ source }),
+  }),
 
   clients: () => request<ClientSnapshot>('/api/clients'),
   dashboardIPs: (clientId: string) => request<IPDashboard>('/api/dashboard/ips?client=' + encodeURIComponent(clientId)),
@@ -97,6 +108,14 @@ export const api = {
   ),
 
   settings: () => request<PanelSettings>('/api/settings'),
+  selfSNI: () => request<{ html: string; custom: boolean }>('/api/settings/self-sni'),
+  saveSelfSNI: (html: string) => request<{ html: string; custom: boolean }>('/api/settings/self-sni', {
+    method: 'PUT', body: JSON.stringify({ html }),
+  }),
+  subscriptionAppearance: () => request<SubscriptionAppearance>('/api/settings/subscription'),
+  saveSubscriptionAppearance: (settings: SubscriptionAppearance) => request<SubscriptionAppearance>('/api/settings/subscription', {
+    method: 'PUT', body: JSON.stringify(settings),
+  }),
   restartPanel: () => request('/api/settings/restart', {method: 'POST'}),
   saveSettings: (settings: PanelSettingsInput) => request<PanelSettings>('/api/settings', {
     method: 'PUT', body: JSON.stringify(settings),

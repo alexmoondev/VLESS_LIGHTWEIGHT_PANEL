@@ -8,6 +8,9 @@ import { renderNodes } from './pages/nodes'
 import { renderInbounds } from './pages/inbounds'
 import { renderClients } from './pages/clients'
 import { renderSettings } from './pages/settings'
+import { renderSelfSNI, renderSubscriptionAppearance } from './pages/presentation'
+import { renderExternalInbounds } from './pages/external'
+import { setPanelName } from './branding'
 
 const app = document.getElementById('app')!
 
@@ -24,6 +27,9 @@ const pages: Record<string, PageRender> = {
   '/nodes': renderNodes,
   '/inbounds': renderInbounds,
   '/clients': renderClients,
+  '/subscription': renderSubscriptionAppearance,
+  '/self-sni': renderSelfSNI,
+  '/inbounds/external': renderExternalInbounds,
   '/settings': renderSettings,
 }
 
@@ -87,7 +93,7 @@ async function render(): Promise<void> {
     : pages[page] ?? renderDashboard
   app.className = ''
   app.innerHTML = ''
-  const shell = buildShell(app, page, username || 'admin')
+  const shell = buildShell(app, page === '/inbounds/external' ? '/inbounds' : page, username || 'admin')
   const pageCleanup = renderPage(shell.content)
   cleanup = () => {
     shell.destroy()
@@ -127,6 +133,7 @@ window.addEventListener('auth:username', (e) => {
 
 // Первый рендер
 render()
+void api.branding().then(({ name }) => setPanelName(name)).catch(() => {})
 
 // Экспортируем для страниц, которым нужно имя пользователя
 export function getUsername(): string {

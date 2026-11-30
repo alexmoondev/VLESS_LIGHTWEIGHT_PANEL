@@ -2,6 +2,30 @@ import type { Dict } from './ru'
 
 export const en: Dict = {
   brand: 'EZ-X',
+  custom: {
+    selfSNI: 'Self-SNI',
+    selfSNIHelp: 'Edit the HTML served at / over HTTPS. Inline CSS and HTTPS or embedded images are supported.',
+    openSelfSNI: 'Open page',
+    preview: 'Preview',
+    restoreDefault: 'Restore default',
+    subscription: 'Subscription page',
+    openSubscription: 'Open page',
+    subscriptionHelp: 'Set the default name shown in VPN apps and customize the page subscribers open in their browser.',
+    subscriptionTitle: 'Subscription name',
+    clientTitle: 'Subscription name (optional override)',
+    description: 'Description',
+    accent: 'Accent color',
+    supportURL: 'Support URL',
+    external: 'External inbounds',
+    externalLabel: 'External',
+    externalHelp: 'Create a group of external profiles, then assign it under Clients. Update provider links here when they change.',
+    externalName: 'Inbound name',
+    proxyLinks: 'Proxy profiles, one URL per line',
+    importSource: 'HTTPS subscription URL or pasted Base64',
+    importLinks: 'Replace list with import',
+    importDone: 'Imported links are now in the draft.',
+    addExternal: 'Add external inbound',
+  },
   ipDash: {
     menu: 'Geo filter',
     title: 'Client IP addresses',
@@ -128,7 +152,7 @@ export const en: Dict = {
   },
   dash: {
     title: 'Dashboard',
-    subtitle: 'Server resource overview (Standalone)',
+    subtitle: 'Server resource overview',
     cpu: 'CPU',
     cpuInfo: 'Model',
     cores: 'Cores',
@@ -146,7 +170,6 @@ export const en: Dict = {
   nodes: {
     title: 'Nodes',
     local: 'Local node',
-    standalone: 'Standalone',
     statusOnline: 'Online',
     host: 'Host',
     type: 'Type',
@@ -168,7 +191,6 @@ export const en: Dict = {
     empty: 'No data yet',
     comingSoon: 'Section under development',
     comingSoonDesc: 'Functionality of this section will appear in the next development stages.',
-    nodeStandalone: 'Standalone node',
   },
   inbounds: {
     title: 'Inbounds',
@@ -179,6 +201,7 @@ export const en: Dict = {
     desc: 'Users and their access keys.',
   },
   settings: {
+    apiReference: 'API reference (Russian)',
     title: 'Settings',
     panelName: 'Panel name',
     listen: 'Address and port',
