@@ -3,6 +3,7 @@
 Легковесная панель от дурачка с кодексом для дурачков, предназначалась для работы в режиме self-steal но со временем перерасла в панель с возможностью привязать и другие ноды.
 Создавался как аналог [marzban](https://github.com/Gozargah/Marzban) и [3x-ui](https://github.com/MHSanaei/3x-ui) на основе ядра [Xray-core](https://github.com/XTLS/Xray-core)
 
+https://i.ibb.co/tM5k5Kx1/firefox-MBy-Nh-RO1-AS.png
 
 ## Возможности
 
