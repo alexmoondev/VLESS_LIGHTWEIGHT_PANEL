@@ -14,7 +14,7 @@ sudo apt-get install -y git openssh-client ca-certificates
 ### Публичный репозиторий
 
 ```bash
-git clone https://github.com/alexmoondev/VLESS_LIGHTWEIGHT_PANEL.git ez-x
+git clone https://github.com/alexmoondev/ez-x.git ez-x
 cd ez-x
 ```
 
@@ -34,7 +34,7 @@ cat ~/.ssh/ez-x-deploy.pub
 
 ```bash
 git clone -c 'core.sshCommand=ssh -i ~/.ssh/ez-x-deploy -o IdentitiesOnly=yes' \
-  git@github.com:alexmoondev/VLESS_LIGHTWEIGHT_PANEL.git ez-x
+  git@github.com:alexmoondev/ez-x.git ez-x
 cd ez-x
 ```
 
