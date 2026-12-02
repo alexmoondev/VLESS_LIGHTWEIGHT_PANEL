@@ -177,6 +177,15 @@ func NewNode(path, domain, binary string) (*Manager, error) {
 }
 
 func (m *Manager) InitializeNode(sni, target, cert, key string) error {
+	return m.InitializeNodeWithPorts(sni, target, cert, key, NodePorts{})
+}
+
+type NodePorts struct {
+	VLESS    int
+	Hysteria int
+}
+
+func (m *Manager) InitializeNodeWithPorts(sni, target, cert, key string, ports NodePorts) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.state.RotationKey != "" {
@@ -201,6 +210,14 @@ func (m *Manager) InitializeNode(sni, target, cert, key string) error {
 	put(reality, "serverNames", []string{sni})
 	put(stream, "realitySettings", reality)
 	put(list[0], "streamSettings", stream)
+	if ports.VLESS != 0 {
+		put(list[0], "port", ports.VLESS)
+	}
+	for _, inbound := range list {
+		if ports.Hysteria != 0 && managedHysteria(inbound) && stringValue(inbound["tag"]) == "LV_Hysteria2" {
+			put(inbound, "port", ports.Hysteria)
+		}
+	}
 	put(root, "inbounds", list)
 	next.Config, err = json.Marshal(root)
 	if err != nil {

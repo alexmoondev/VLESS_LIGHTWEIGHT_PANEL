@@ -1,4 +1,4 @@
-import { api } from '../api'
+import { api, ApiError } from '../api'
 import { i18n } from '../i18n'
 import type { Client, ClientInput, ClientSnapshot, InboundChoice } from '../types'
 import { $, esc, fmtBytes } from '../util'
@@ -242,7 +242,9 @@ export function renderClients(container: HTMLElement): () => void {
       dialog.close()
       showMessage(i18n.t('standalone.' + result))
     } catch (error) {
-      showMessage((error as Error).message, true, status)
+      const message = error instanceof ApiError && error.status === 409
+        ? i18n.t('standalone.clientNameTaken') : (error as Error).message
+      showMessage(message, true, status)
     } finally {
       busy = false
       buttons.forEach((button) => { button.disabled = false })

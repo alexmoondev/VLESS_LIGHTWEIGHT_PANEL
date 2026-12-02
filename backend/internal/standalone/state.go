@@ -16,9 +16,10 @@ import (
 )
 
 var (
-	ErrNotFound = errors.New("client not found")
-	ErrAccess   = errors.New("subscription unavailable or device limit reached")
-	ErrHWID     = errors.New("X-HWID header is required for this subscription")
+	ErrNotFound        = errors.New("client not found")
+	ErrClientNameTaken = errors.New("username already exists")
+	ErrAccess          = errors.New("subscription unavailable or device limit reached")
+	ErrHWID            = errors.New("X-HWID header is required for this subscription")
 )
 
 type ClientInput struct {
@@ -92,6 +93,7 @@ type state struct {
 	SelfSNIHTML            string                 `json:"self_sni_html,omitempty"`
 	SubscriptionAppearance SubscriptionAppearance `json:"subscription_appearance,omitzero"`
 	ExternalInbounds       []ExternalInbound      `json:"external_inbounds,omitempty"`
+	APIKeys                []storedAPIKey         `json:"api_keys,omitempty"`
 	Clients                []Client               `json:"clients"`
 	BlockedIPs             []string               `json:"blocked_ips,omitempty"`
 	BlockedCountries       []string               `json:"blocked_countries,omitempty"`
@@ -423,19 +425,22 @@ func (m *Manager) SaveClient(id string, input ClientInput) error {
 	if err := validateClient(m.state.Configuration, m.state.Nodes, m.state.ExternalInbounds, &input); err != nil {
 		return err
 	}
+	index := clientIndex(m.state.Clients, id)
+	if id != "" && index < 0 {
+		return ErrNotFound
+	}
+	for i, client := range m.state.Clients {
+		if i != index && strings.EqualFold(client.Name, input.Name) {
+			if id == "" && reflect.DeepEqual(client.ClientInput, input) {
+				return nil
+			}
+			return ErrClientNameTaken
+		}
+	}
 	if err := m.refresh(false); err != nil {
 		return err
 	}
 	next := cloneState(m.state)
-	index := clientIndex(next.Clients, id)
-	if id != "" && index < 0 {
-		return ErrNotFound
-	}
-	for i, client := range next.Clients {
-		if i != index && strings.EqualFold(client.Name, input.Name) {
-			return errors.New("username already exists")
-		}
-	}
 	if index < 0 {
 		index = len(next.Clients)
 		next.Clients = append(next.Clients, Client{ID: randomUUID(), Token: randomHex(24)})
@@ -463,14 +468,17 @@ func (m *Manager) SaveClient(id string, input ClientInput) error {
 func (m *Manager) ChangeClient(id, action string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	index := clientIndex(m.state.Clients, id)
+	if index < 0 {
+		if action == "delete" {
+			return nil
+		}
+		return ErrNotFound
+	}
 	if err := m.refresh(false); err != nil {
 		return err
 	}
 	next := cloneState(m.state)
-	index := clientIndex(next.Clients, id)
-	if index < 0 {
-		return ErrNotFound
-	}
 	client := &next.Clients[index]
 	switch action {
 	case "delete":

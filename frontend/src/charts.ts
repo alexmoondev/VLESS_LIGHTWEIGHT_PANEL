@@ -19,7 +19,7 @@ export function drawChart(canvas: HTMLCanvasElement, series: Series[], maxHint?:
   ctx.clearRect(0, 0, w, h)
 
   // Сетка
-  ctx.strokeStyle = 'rgba(255,255,255,0.06)'
+  ctx.strokeStyle = getComputedStyle(canvas).getPropertyValue('--border')
   ctx.lineWidth = 1
   for (let i = 1; i <= 3; i++) {
     const y = (h / 4) * i

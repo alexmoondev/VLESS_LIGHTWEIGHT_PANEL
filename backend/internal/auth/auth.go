@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -175,6 +176,26 @@ func (m *Manager) Require(next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		next(w, r.WithContext(context.WithValue(r.Context(), userKey, user)))
+	}
+}
+
+// RequireAPI accepts either a browser session or an explicitly supplied Bearer key.
+func (m *Manager) RequireAPI(validKey func(string) bool) func(http.HandlerFunc) http.HandlerFunc {
+	return func(next http.HandlerFunc) http.HandlerFunc {
+		session := m.Require(next)
+		return func(w http.ResponseWriter, r *http.Request) {
+			headers := r.Header.Values("Authorization")
+			if len(headers) == 0 {
+				session(w, r)
+				return
+			}
+			scheme, token, ok := strings.Cut(headers[0], " ")
+			if len(headers) != 1 || !ok || !strings.EqualFold(scheme, "Bearer") || !validKey(strings.TrimSpace(token)) {
+				unauthorized(w)
+				return
+			}
+			next(w, r.WithContext(context.WithValue(r.Context(), userKey, m.Username())))
+		}
 	}
 }
 

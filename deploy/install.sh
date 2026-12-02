@@ -3,18 +3,55 @@ set +x
 set -Eeuo pipefail
 umask 077
 
-die() { printf 'Ошибка: %s\n' "$*" >&2; exit 1; }
-log() { printf '\n==> %s\n' "$*"; }
+use_color() { [[ -t 1 && ${TERM:-} != dumb && ! -v NO_COLOR ]]; }
+message() {
+    local color=$1 ending=$2
+    shift 2
+    if use_color; then
+        printf '\033[%sm%s\033[0m' "$color" "ezx-install :: $*"
+    else
+        printf '%s' "ezx-install :: $*"
+    fi
+    printf '%b' "$ending"
+}
+log() { message 96 '\n' "$@"; }
+success() { message 92 '\n' "$@"; }
+error() { message 91 '\n' "$@" >&2; }
+die() { error "$@"; exit 1; }
+prompt() {
+    message 96 ' » ' "$1"
+    shift
+    read -r "$@" || die 'Ввод прерван.'
+}
+
+banner() {
+    local art
+    art=$(cat <<'ART'
+\e[0;37m \e[0;97m▄▀▀\e[0;37m▀\e[0;96m▀▀▄\e[0;37m   \e[0;97m▄▀\e[0;96m▀▀▀▀▄\e[0;37m  \e[0;97m█▀\e[0;97;46m▓\e[0;37m   \e[0;97;46m▒\e[0;96m▄\e[0;37m \e[0m
+\e[0;97;46m▓\e[0;37m \e[0;90m▄\e[0;36m▀▀▀▄\e[0;37m \e[0;96;46m▒\e[0;37m \e[0;97;47m▓\e[0;37m \e[0;90m▄▀\e[0;36m▀▀▄\e[0;37m \e[0;96;46m▓\e[0;37m \e[0;97;46m▓\e[0;37m \e[0;97;46m░\e[0;37m   \e[0;97;46m░\e[0;37m \e[0;96;46m▒\e[0m
+\e[0;97;47m▒\e[0;37m \e[0;36m▓▄\e[0;96m▄\e[0;37m \e[0;96;46m░\e[0;36m▄\e[0;96;46m░\e[0;37m \e[0;36m▀▀▀\e[0;37m ▄\e[0;96m▀\e[0;37m \e[0;36m▄▀\e[0;37m \e[0;97;47m▒\e[0;37m \e[0;36;46m▒\e[0;37m  \e[0;96m▄▀\e[0;37m \e[0;96;46m░\e[0m
+\e[0;97;46m▒\e[0;37m \e[0;37;46m░▒▒\e[0;90m▌\e[0;37m      \e[0;97m▄▀\e[0;37m \e[0;90m▄\e[0;36m▀\e[0;37m   \e[0;36m▀▄\e[0;37m ▀\e[0;96m▀\e[0;37m \e[0;36m▄▀\e[0;37m \e[0m
+\e[0;96m█\e[0;37m \e[0;36;46m▓\e[0;37m   \e[0;97;46m▓\e[0;37m▀\e[0;36;46m▓\e[0;37m \e[0;96m▄\e[0;37m▀ \e[0;36m▄\e[0;90m▀\e[0;37m \e[0;97m▄\e[0;37m▄\e[0;96m▄\e[0;37m \e[0;96;46m▒\e[0;37m \e[0;36m▄▀▀▄\e[0;37m \e[0;36m▀▄\e[0m
+\e[0;96m█\e[0;37m \e[0;36m▀▄▄\e[0;96m▄\e[0;37m▀ \e[0;36;46m░\e[0;37m \e[0;96m█\e[0;37m \e[0;36m▀▄\e[0;96m▄\e[0;37m▄▀ \e[0;36;46m░\e[0;37m \e[0;96m█\e[0;37m \e[0;36m█\e[0;37m   \e[0;96;46m▒\e[0;37m \e[0;36;46m▒\e[0m
+\e[0;37m \e[0;96m▀▄▄▄\e[0;36m▄▄▀\e[0;37m   \e[0;36m▀▄▄▄▄▄▀\e[0;37m  \e[0;96m█\e[0;36m▀\e[0;37m    \e[0;36m▀▄\e[0;36;46m░\e[0m
+ART
+)
+    if use_color; then
+        printf '%b\n\n' "$art"
+    else
+        printf '%s\n\n' "$art" | sed -E 's/\\e\[[0-9;]+m//g'
+    fi
+}
 
 [[ $# -le 1 ]] || die 'Используйте --help.'
 mode=${1:-install}
 case $mode in
     --help|-h)
-        printf 'Установка и обновление EZ-X на Debian/Ubuntu с systemd:\n'
-        printf '  sudo --preserve-env=SSH_CONNECTION bash deploy/install.sh\n'
-        printf '  sudo bash deploy/install.sh --update\n'
-        printf '  sudo bash deploy/install.sh --sync-certificates\n'
-        printf 'По умолчанию сборка ведётся в /var/tmp. Чтобы выбрать другой каталог, задайте TMPDIR.\n'
+        log 'Установка и обновление EZ-X на Debian/Ubuntu с systemd'
+        log 'sudo --preserve-env=SSH_CONNECTION bash deploy/install.sh'
+        log 'sudo bash deploy/install.sh --update'
+        log 'sudo bash deploy/install.sh --sync-certificates'
+        log 'По умолчанию сборка ведётся в /var/tmp. Чтобы выбрать другой каталог, задайте TMPDIR.'
         exit 0
         ;;
     install|--update|--sync-certificates) ;;
@@ -57,6 +94,28 @@ exec 9>/run/lock/ez-x-install.lock
 flock -n 9 || die 'Установка, обновление или удаление EZ-X уже выполняется.'
 pending=$install_dir/install-domain
 pending_password=$install_dir/install-password
+port_file=$install_dir/panel-port
+freemyip_config=$install_dir/freemyip.curl
+freemyip_updater=$install_dir/freemyip-update.sh
+
+panel_port() {
+    local port=443
+    if [[ -f $port_file ]]; then
+        port=$(<"$port_file")
+        [[ $port =~ ^20[0-9]{2}$ ]] || die "Некорректный порт панели в $port_file."
+    fi
+    printf '%s\n' "$port"
+}
+
+panel_url() {
+    local port=$2
+    if [[ $port == 443 ]]; then
+        printf 'https://%s' "$1"
+    else
+        printf 'https://%s:%s' "$1" "$port"
+    fi
+}
+
 if [[ $mode != install ]]; then
     [[ -f $install_dir/installed && -f $install_dir/panel.env &&
         -f $state_dir/config.json && -f $state_dir/panel-state.json ]] ||
@@ -65,9 +124,10 @@ if [[ $mode != install ]]; then
         die 'Сначала восстановите службу командой deploy/install.sh --update.'
     fi
 elif [[ -f $install_dir/installed ]]; then
-    rm -f -- "$pending_password"
-    printf 'Для https://%s сохранена установка основной панели EZ-X.\n' "$(<"$install_dir/installed")"
-    printf 'Команда обновления панели: sudo bash deploy/install.sh --update\n'
+    rm -f -- "$pending" "$pending_password"
+    port=$(panel_port) || exit 1
+    log "Панель EZ-X уже установлена. Адрес $(panel_url "$(<"$install_dir/installed")" "$port")/panel/"
+    log 'Команда обновления панели — sudo bash deploy/install.sh --update'
     exit 0
 fi
 
@@ -79,11 +139,12 @@ if [[ $mode == install ]]; then
         die 'Запустите по SSH с sudo --preserve-env=SSH_CONNECTION. Для SSH нужен отдельный порт.'
     [[ $ssh_peer =~ ^[0-9a-fA-F:.]+$ ]] || die 'Не удалось прочитать адрес SSH-клиента.'
     if [[ ! -f $pending ]]; then
+        banner
         for path in "$install_dir" /etc/ez-x-tls "$state_dir" "$site" "$access_file" "$guard_bin" \
             "$panel_binary" "$xray_dir" "$panel_unit" \
             /etc/systemd/system/ez-x.service.d /etc/fail2ban/jail.d/ez-x-sshd.local \
             /etc/letsencrypt/renewal-hooks/deploy/ez-x-nginx /etc/systemd/system/antiscan-ipset-restore.service \
-            /etc/ipset.conf; do
+            /etc/ipset.conf /etc/systemd/system/ez-x-freemyip.service /etc/systemd/system/ez-x-freemyip.timer; do
             [[ ! -e $path && ! -L $path ]] || die "Обнаружена существующая конфигурация ($path). Для новой установки используйте чистый VPS."
         done
         for port in 80 443 61337 9443; do
@@ -104,17 +165,22 @@ work=$(mktemp -d -- "$tmp_root/ez-x.XXXXXXXX") ||
     die "Не удалось создать рабочий каталог в $tmp_root. Проверьте свободное место и inode."
 build_dir=$work/build
 list_server=
+staged_install=
 update_pending=false
 cleanup() {
     local result=$?
     if [[ -n $list_server ]]; then kill "$list_server" 2>/dev/null || true; fi
+    if [[ -n $staged_install ]]; then
+        rm -f -- "$staged_install/install-domain"
+        rmdir -- "$staged_install" 2>/dev/null || true
+    fi
     if (( result != 0 )); then
-        printf '\nСвободное место и inode на файловых системах установщика:\n' >&2
+        error 'Свободное место и inode на файловых системах установщика'
         df -hP -- "$work" /etc /usr/local /var /var/cache/apt /var/lib/apt /opt >&2 || true
         df -iP -- "$work" /etc /usr/local /var /var/cache/apt /var/lib/apt /opt >&2 || true
     fi
     if $update_pending && ! rollback_update; then
-        printf 'Откат не завершён. Резервная копия доступна в %s.\n' "$work/backup" >&2
+        error "Откат не завершён. Резервная копия доступна в $work/backup."
         exit 1
     fi
     rm -rf -- "$work"
@@ -123,7 +189,7 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-trap 'printf "Операция прервана на строке %s. После устранения причины можно запустить скрипт повторно.\n" "$LINENO" >&2' ERR
+trap 'error "Операция прервана на строке $LINENO. После устранения причины запустите скрипт повторно."' ERR
 export DEBIAN_FRONTEND=noninteractive LC_ALL=C
 
 request() { curl --fail --silent --show-error --connect-timeout 10 --max-time 30 "$@"; }
@@ -211,6 +277,51 @@ install_atomic() {
     fi
 }
 
+write_self_sni_location() {
+    cat <<'NGINX'
+    location = / {
+        proxy_pass http://127.0.0.1:61337;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto http;
+    }
+NGINX
+}
+
+enable_http_self_sni() {
+    local domain=$1
+    [[ -f $site && ! -L $site ]] || return 0
+    if ! awk -v redirect="        return 301 https://$domain\$request_uri;" '
+        /^    listen 80;$/ { in_http=1 }
+        in_http && /^    location = \/ \{/ { root=1 }
+        in_http && /^        root \/var\/www\/ez-x-acme;$/ { acme=1 }
+        in_http && $0 == redirect { default_redirect=1 }
+        in_http && /^}/ { in_http=0 }
+        /^        proxy_pass http:\/\/127\.0\.0\.1:61337;$/ { backend=1 }
+        END { exit !(acme && backend && default_redirect && !root) }
+    ' "$site"; then
+        return 0
+    fi
+
+    log 'Включение страницы Self-SNI на порту 80'
+    cp -p -- "$site" "$work/backup/nginx.conf" || return 1
+    write_self_sni_location >"$work/self-sni-location" || return 1
+    sed "/^    listen 80;$/r $work/self-sni-location" "$site" >"$work/self-sni-nginx" || return 1
+    install_atomic "$work/self-sni-nginx" "$site" 0644 || return 1
+    update_nginx_changed=true
+    local headers attempt
+    if nginx -t && systemctl reload nginx; then
+        for ((attempt = 0; attempt < 10; attempt++)); do
+            if headers=$(request --noproxy '*' --max-time 3 --resolve "$domain:80:127.0.0.1" \
+                --dump-header - --output /dev/null "http://$domain/" 2>/dev/null) &&
+                grep -qi '^Content-Security-Policy: sandbox;' <<<"$headers"; then
+                return 0
+            fi
+            sleep 1
+        done
+    fi
+    return 1
+}
+
 managed_tls_dir=/etc/ez-x-tls
 renewal_hook=/etc/letsencrypt/renewal-hooks/deploy/ez-x-nginx
 
@@ -271,10 +382,13 @@ rollback_update() {
     fi
     if $update_was_enabled; then systemctl enable ez-x || return 1; fi
     if $update_was_active; then systemctl start ez-x || return 1; fi
+    if $update_nginx_changed; then
+        install_atomic "$work/backup/nginx.conf" "$site" 0644 && systemctl reload nginx || return 1
+    fi
 }
 
 update_panel() {
-    local listen domain lineage scheme=http check_public=false managed_tls=false
+    local listen domain port url lineage scheme=http check_public=false managed_tls=false
     local -a local_tls=()
     listen=$(jq -er '.listen | strings | select(length > 0)' "$state_dir/config.json")
     case $listen in
@@ -282,6 +396,8 @@ update_panel() {
         '[::]:'*) listen="[::1]:${listen##*:}" ;;
     esac
     domain=$(<"$install_dir/installed")
+    port=$(panel_port) || exit 1
+    url=$(panel_url "$domain" "$port")
     local probe_domain probe_port=${listen##*:}
     probe_domain=$(jq -r '.domain // empty' "$state_dir/panel-state.json")
     probe_domain=${probe_domain:-$domain}
@@ -303,8 +419,8 @@ update_panel() {
         die "Не найден сертификат Certbot в $lineage."
     fi
 
-    local -a public_check=(--noproxy '*' --max-time 3 --resolve "$domain:443:127.0.0.1"
-        "https://$domain/api/health")
+    local -a public_check=(--noproxy '*' --max-time 3 --resolve "$domain:$port:127.0.0.1"
+        "$url/api/health")
     if request "${public_check[@]}" 2>/dev/null | jq -e '.status == "ok"' >/dev/null; then
         check_public=true
     fi
@@ -319,6 +435,7 @@ update_panel() {
     update_was_enabled=false
     update_files_changed=false
     update_state_changed=false
+    update_nginx_changed=false
     if systemctl is-enabled --quiet ez-x; then update_was_enabled=true; fi
     if systemctl is-active --quiet ez-x; then update_was_active=true; fi
     update_pending=true
@@ -338,7 +455,7 @@ update_panel() {
         systemctl start ez-x
     else
         update_pending=false
-        printf 'Сертификаты подготовлены в %s. Служба EZ-X остановлена.\n' "$managed_tls_dir"
+        success "Сертификаты подготовлены в $managed_tls_dir. Служба EZ-X остановлена."
         return
     fi
     log 'Проверка работы панели'
@@ -350,11 +467,14 @@ update_panel() {
                 jq -e '.status == "ok"' >/dev/null &&
             { ! $check_public || request "${public_check[@]}" 2>/dev/null |
                 jq -e '.status == "ok"' >/dev/null; }; then
+            if [[ $mode == --update ]]; then
+                enable_http_self_sni "$domain" || die 'Не удалось настроить Self-SNI по HTTP.'
+            fi
             update_pending=false
             if [[ $mode == --update ]]; then
-                printf 'EZ-X обновлён. Панель доступна по адресу https://%s/panel/\n' "$domain"
+                success "EZ-X обновлён. Панель доступна по адресу $url/panel/"
             else
-                printf 'Сертификаты готовы: %s/fullchain.pem и %s/privkey.pem\n' "$managed_tls_dir" "$managed_tls_dir"
+                success "Сертификаты готовы — $managed_tls_dir/fullchain.pem и $managed_tls_dir/privkey.pem"
             fi
             return
         fi
@@ -368,54 +488,67 @@ if [[ $mode != install ]]; then
     exit 0
 fi
 
-dynu_request() {
-    local key=$1 endpoint=$2
-    shift 2
-    printf 'API-Key: %s\n' "$key" |
-        curl --disable --fail --silent --show-error --connect-timeout 10 --max-time 30 \
-            --header @- --header 'Accept: application/json' --header 'Content-Type: application/json' \
-            "$@" "https://api.dynu.com/v2$endpoint"
+choose_port() {
+    local candidate listeners candidates
+    candidates=$(shuf -i 2000-2099) || die 'Не удалось выбрать случайный порт.'
+    while IFS= read -r candidate; do
+        # Browsers block port 2049 for HTTP(S) under the Fetch standard.
+        [[ $candidate != 2049 && $candidate != "$ssh_port" ]] || continue
+        listeners=$(ss -H -ltn "sport = :$candidate") || die 'Не удалось проверить занятые TCP-порты.'
+        if [[ -z $listeners ]]; then
+            printf '%s\n' "$candidate"
+            return
+        fi
+    done <<<"$candidates"
+    die 'В диапазоне 2000–2099 нет свободного TCP-порта для панели.'
 }
 
-configure_dynu() {
-    local key services existing endpoint payload result
-    read -rsp 'API-ключ Dynu (Enter, чтобы настроить DNS в кабинете): ' key
-    printf '\n'
-    if [[ -z $key ]]; then
-        printf 'В кабинете Dynu настройте %s с A-записью %s и без AAAA.\n' "$domain" "$public_ip"
-        read -rp 'После настройки DNS нажмите Enter. '
-        return
+configure_freemyip() {
+    local token config=$freemyip_config updater=$source_dir/deploy/freemyip-update.sh
+    if [[ ! -f $config ]] || ! bash "$updater" "$config" "myip=$public_ip" 2>/dev/null; then
+        log "Откройте https://freemyip.com/ и получите токен для $domain."
+        prompt 'Токен FreeMyIP' -s token
+        printf '\n'
+        [[ $token =~ ^[A-Za-z0-9._~-]+$ ]] || die 'Проверьте формат токена FreeMyIP.'
+        config=$work/freemyip.curl
+        printf 'url = "https://freemyip.com/update"\ndata-urlencode = "domain=%s"\ndata-urlencode = "token=%s"\n' \
+            "$domain" "$token" >"$config"
+        bash "$updater" "$config" "myip=$public_ip" 2>/dev/null ||
+            die 'FreeMyIP не подтвердил обновление. Проверьте домен, токен и доступ к сервису.'
+        install_atomic "$config" "$freemyip_config" 0600
     fi
-    [[ $key =~ ^[A-Za-z0-9._~-]+$ ]] || die 'Проверьте формат API-ключа Dynu.'
+    bash "$updater" "$freemyip_config" a_record=on 2>/dev/null &&
+        bash "$updater" "$freemyip_config" aaaa_record=off 2>/dev/null ||
+        die 'FreeMyIP не подтвердил настройку DNS-записей A и AAAA.'
+}
 
-    services=$(dynu_request "$key" /dns) || die 'Не удалось получить список имён Dynu. Проверьте ключ и доступ к API.'
-    existing=$(jq -ce --arg name "$domain" '
-        select(.statusCode == 200 and (.domains | type == "array"))
-        | [.domains[] | select((.name | ascii_downcase) == $name)]
-        | if length == 0 then {} elif length == 1 then .[0] else error("duplicate DNS name") end
-    ' <<<"$services") || die 'Dynu вернул некорректный список имён.'
-    if jq -e --arg ip "$public_ip" '.ipv4 == true and .ipv4Address == $ip' <<<"$existing" >/dev/null; then
-        return
-    fi
+enable_freemyip_timer() {
+    install_atomic "$source_dir/deploy/freemyip-update.sh" "$freemyip_updater" 0700
+    cat >"$work/ez-x-freemyip.service" <<EOF
+[Unit]
+Description=Refresh EZ-X FreeMyIP DNS
+Wants=network-online.target
+After=network-online.target
 
-    endpoint=/dns
-    if [[ $existing == '{}' ]]; then
-        payload=$(jq -cn --arg name "$domain" --arg ip "$public_ip" \
-            '{name: $name, ipv4Address: $ip, ipv4: true, ipv6: false}')
-    else
-        endpoint+=/$(jq -er '.id | select(type == "number" and . > 0 and floor == .)' <<<"$existing") ||
-            die 'Не удалось прочитать ID имени Dynu.'
-        payload=$(jq -c --arg ip "$public_ip" '
-            with_entries(select(.key | IN("name", "group", "ttl", "ipv6Address", "ipv6",
-                "ipv4WildcardAlias", "ipv6WildcardAlias", "allowZoneTransfer", "dnssec")))
-            | .ipv4Address = $ip | .ipv4 = true
-        ' <<<"$existing")
-    fi
+[Service]
+Type=oneshot
+ExecStart=/bin/bash $freemyip_updater $freemyip_config myip=$public_ip
+EOF
+    cat >"$work/ez-x-freemyip.timer" <<'EOF'
+[Unit]
+Description=Refresh EZ-X FreeMyIP DNS daily
 
-    result=$(dynu_request "$key" "$endpoint" --data-binary "$payload") ||
-        die 'Dynu отклонил запрос. Проверьте доступность имени и квоту аккаунта.'
-    jq -e '.statusCode == 200' <<<"$result" >/dev/null ||
-        die 'Dynu не подтвердил настройку имени.'
+[Timer]
+OnCalendar=daily
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
+    install_atomic "$work/ez-x-freemyip.service" /etc/systemd/system/ez-x-freemyip.service 0644
+    install_atomic "$work/ez-x-freemyip.timer" /etc/systemd/system/ez-x-freemyip.timer 0644
+    systemctl daemon-reload
+    systemctl enable --now ez-x-freemyip.timer
 }
 
 log 'Установка системных зависимостей'
@@ -423,32 +556,36 @@ apt-get update
 apt-get install -y --no-install-recommends ca-certificates curl dnsutils git iproute2 jq \
     openssl python3 unzip xz-utils apache2-utils
 
-read -rp 'Email для Let’s Encrypt: ' email
+prompt 'Email для Let’s Encrypt' email
 [[ $email =~ ^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$ ]] || die 'Проверьте email.'
-read -rp 'Публичный IPv4 VPS: ' public_ip
+prompt 'Публичный IPv4 VPS' public_ip
 python3 -c 'import ipaddress, sys; ip = ipaddress.IPv4Address(sys.argv[1]); sys.exit(not ip.is_global or ip.is_multicast)' "$public_ip" ||
     die 'Укажите публичный IPv4.'
 
 label='[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?'
 provider=own
+port=
 if [[ -f $pending ]]; then
-    domain=$(<"$pending")
-    printf 'Продолжение установки для %s.\n' "$domain"
+    read -r domain provider port <"$pending"
+    provider=${provider:-own}
+    log "Продолжение установки для $domain."
 else
-    printf '1. Свой домен\n2. agentdomains.co\n3. Dynu (dynu.com)\n'
-    read -rp 'Способ настройки домена [1]: ' choice
+    log '1. Свой домен'
+    log '2. AgentDomains (agentdomains.co)'
+    log '3. FreeMyIP (freemyip.com)'
+    prompt 'Способ настройки домена [1]' choice
     case ${choice:-1} in
-        1) read -rp 'Полное DNS-имя панели: ' domain ;;
+        1) prompt 'Полное DNS-имя панели' domain ;;
         2|3)
-            read -rp 'Имя поддомена: ' name
+            prompt 'Имя поддомена' name
             name=${name,,}
             [[ $name =~ ^$label$ ]] || die 'Проверьте имя поддомена.'
             if [[ $choice == 2 ]]; then
                 provider=agentdomains
                 domain=$name.agentdomains.co
             else
-                provider=dynu
-                domain=$name.dynu.com
+                provider=freemyip
+                domain=$name.freemyip.com
             fi
             ;;
         *) die 'Выберите 1, 2 или 3.' ;;
@@ -457,23 +594,40 @@ fi
 domain=${domain,,}
 [[ ${#domain} -le 253 && $domain =~ ^($label\.)+$label$ && ! $domain =~ ^[0-9.]+$ ]] ||
     die 'Укажите DNS-имя без схемы и порта.'
+if [[ -z $port ]]; then
+    port=$(choose_port) || exit 1
+fi
+[[ $port =~ ^20[0-9]{2}$ && $port != "$ssh_port" ]] || die 'Сохранённый порт панели некорректен или совпадает с текущим портом SSH.'
+url=$(panel_url "$domain" "$port")
+log "HTTPS-порт панели — $port/tcp. Разрешите его во внешнем firewall VPS."
+printf '%s %s %s\n' "$domain" "$provider" "$port" >"$work/install-domain"
+if [[ -f $pending ]]; then
+    install_atomic "$work/install-domain" "$pending" 0600
+else
+    staged_install=$(mktemp -d -- "${install_dir}.XXXXXXXX")
+    install -m 0600 "$work/install-domain" "$staged_install/install-domain"
+    mv -T -- "$staged_install" "$install_dir"
+    staged_install=
+fi
+
+if [[ $provider == freemyip ]]; then
+    log 'Настройка DNS FreeMyIP'
+    configure_freemyip
+fi
 
 if ! dns_ready; then
-    case $provider in
-        agentdomains)
-            install_go
-            GOBIN="$work" run_go install github.com/tashfeenahmed/AgentDomains/cmd/agentdomains@latest
-            # CLI may need email verification or an existing claim may need an edit.
-            if ! "$work/agentdomains" claim "$name" --email "$email" --domain agentdomains.co \
-                --type A --content "$public_ip" >"$work/agentdomains.log" 2>&1; then
-                printf 'Если имя уже зарегистрировано, проверьте A-запись в AgentDomains. Для нового имени проверьте почту и настройки аккаунта.\n'
-            fi
-            ;;
-        dynu) configure_dynu ;;
-    esac
-    if [[ $provider != dynu ]]; then
-        printf 'Для %s нужна публичная A-запись %s без проксирования, без AAAA.\n' "$domain" "$public_ip"
-        read -rp 'После настройки DNS нажмите Enter. '
+    if [[ $provider == agentdomains ]]; then
+        install_go
+        GOBIN="$work" run_go install github.com/tashfeenahmed/AgentDomains/cmd/agentdomains@latest
+        # CLI may need email verification or an existing claim may need an edit.
+        if ! "$work/agentdomains" claim "${domain%.agentdomains.co}" --email "$email" --domain agentdomains.co \
+            --type A --content "$public_ip" >"$work/agentdomains.log" 2>&1; then
+            log 'Проверьте письмо AgentDomains для нового имени или A-запись существующего имени.'
+        fi
+    fi
+    if [[ $provider != freemyip ]]; then
+        log "Для $domain настройте публичную A-запись $public_ip без проксирования и уберите AAAA."
+        prompt 'После настройки DNS нажмите Enter' _
     fi
     log 'Ожидание публичного DNS'
     for ((attempt = 0; attempt < 24; attempt++)); do
@@ -494,17 +648,13 @@ download_countries "$work/xray/ez-x-countries.dat"
 download "https://github.com/dotX12/traffic-guard/releases/download/0.0.5/traffic-guard-linux-$arch" "$work/traffic-guard"
 verify_sha "$guard_sha" "$work/traffic-guard" || die 'SHA256 TrafficGuard не совпала.'
 
-if [[ ! -f $pending ]]; then
-    install -d -m 0700 "$install_dir"
-    printf '%s\n' "$domain" >"$pending"
-fi
-
 log 'Настройка UFW и SSH'
 apt-get install -y --no-install-recommends ufw ipset iptables nginx certbot fail2ban python3-systemd
 ufw prepend allow "$ssh_port/tcp" comment 'EZ-X SSH'
 ufw allow 80/tcp comment 'EZ-X ACME'
 ufw allow 4443/udp comment 'EZ-X Hysteria2'
 ufw allow 443/tcp comment 'EZ-X HTTPS and Xray'
+ufw allow "$port/tcp" comment 'EZ-X panel HTTPS'
 if [[ $(ufw status) == 'Status: inactive' ]]; then
     ufw --force enable
 fi
@@ -515,9 +665,16 @@ cat >"$work/http.conf" <<EOF
 server {
     listen 80;
     server_name $domain;
+$(write_self_sni_location)
     location ^~ /.well-known/acme-challenge/ {
         root $acme_dir;
         try_files \$uri =404;
+    }
+    location = /panel {
+        return 301 $url/panel/\$is_args\$args;
+    }
+    location /panel/ {
+        return 301 $url\$request_uri;
     }
     location / {
         return 301 https://$domain\$request_uri;
@@ -534,28 +691,48 @@ certbot certonly --non-interactive --agree-tos --email "$email" --webroot \
 cert_dir=/etc/letsencrypt/live/$domain
 nginx_version=$(nginx -v 2>&1)
 nginx_version=${nginx_version##*/}
-if dpkg --compare-versions "$nginx_version" ge 1.25.1; then
-    tls_listener=$'listen 127.0.0.1:9443 ssl;\n    http2 on;'
-else
-    tls_listener='listen 127.0.0.1:9443 ssl http2;'
-fi
-cat "$work/http.conf" >"$work/nginx.conf"
-cat >>"$work/nginx.conf" <<EOF
-
-server {
-    $tls_listener
+write_tls_server() {
+    local address=$1
+    printf '\nserver {\n'
+    if dpkg --compare-versions "$nginx_version" ge 1.25.1; then
+        printf '    listen %s ssl;\n    http2 on;\n' "$address"
+    else
+        printf '    listen %s ssl http2;\n' "$address"
+    fi
+    cat <<EOF
     server_name $domain;
     ssl_protocols TLSv1.2 TLSv1.3;
     ssl_certificate $cert_dir/fullchain.pem;
     ssl_certificate_key $cert_dir/privkey.pem;
     access_log off;
+    proxy_set_header Host \$http_host;
+    proxy_set_header X-Forwarded-Proto https;
+EOF
+    cat
+    printf '}\n'
+}
+{
+    cat "$work/http.conf"
+    write_tls_server 127.0.0.1:9443 <<'NGINX'
+    location = / {
+        proxy_pass http://127.0.0.1:61337;
+    }
+    location = /api/health {
+        proxy_pass http://127.0.0.1:61337;
+    }
+    location ^~ /sub/ {
+        proxy_pass http://127.0.0.1:61337;
+    }
+    location / {
+        return 404;
+    }
+NGINX
+    write_tls_server "$port" <<'NGINX'
     location / {
         proxy_pass http://127.0.0.1:61337;
-        proxy_set_header Host \$host;
-        proxy_set_header X-Forwarded-Proto https;
     }
-}
-EOF
+NGINX
+} >"$work/nginx.conf"
 install -m 0644 "$work/nginx.conf" "$site"
 nginx -t
 systemctl reload nginx
@@ -665,19 +842,18 @@ systemctl daemon-reload
 systemctl enable ez-x
 systemctl restart ez-x
 
-nginx_api() { request --noproxy '*' --connect-to "$domain:443:127.0.0.1:9443" "$@"; }
+panel_api() { request --noproxy '*' --resolve "$domain:$port:127.0.0.1" "$@"; }
 public_api() { request --noproxy '*' --resolve "$domain:443:127.0.0.1" "$@"; }
-url=https://$domain
 for ((attempt = 0; attempt < 15; attempt++)); do
-    if nginx_api "$url/api/health" >/dev/null 2>&1; then break; fi
+    if panel_api "$url/api/health" >/dev/null 2>&1; then break; fi
     sleep 1
 done
 printf '{"username":"admin","password":"%s"}\n' "$password" |
-    nginx_api --cookie-jar "$work/cookies" --header 'Content-Type: application/json' \
+    panel_api --cookie-jar "$work/cookies" --header 'Content-Type: application/json' \
         --data-binary @- "$url/api/auth/login" >/dev/null
 jq -n --arg domain "$domain" '{domain:$domain, certificate_path:"/etc/ez-x-tls/fullchain.pem", private_key_path:"/etc/ez-x-tls/privkey.pem"}' |
-    nginx_api --cookie "$work/cookies" --header 'Content-Type: application/json' --request PUT --data-binary @- "$url/api/settings" >/dev/null
-nginx_api --cookie "$work/cookies" "$url/api/inbounds" >"$work/inbounds.json"
+    panel_api --cookie "$work/cookies" --header 'Content-Type: application/json' --request PUT --data-binary @- "$url/api/settings" >/dev/null
+panel_api --cookie "$work/cookies" "$url/api/inbounds" >"$work/inbounds.json"
 tag=VLESS_XHTTP_REALITY
 jq -e --arg tag "$tag" '
     any(.config.inbounds[]; .tag == $tag and .port == 443 and
@@ -689,23 +865,31 @@ if ! jq -e --arg domain "$domain" --arg tag "$tag" '.profiles[$tag].sni == $doma
         | .profiles[$tag].sni = $domain
         | (.config.inbounds[] | select(.tag == $tag) | .streamSettings.realitySettings.serverNames) = [$domain]
     ' "$work/inbounds.json" >"$work/inbounds-patch.json"
-    nginx_api --cookie "$work/cookies" --header 'Content-Type: application/json' \
+    panel_api --cookie "$work/cookies" --header 'Content-Type: application/json' \
         --request PUT --data-binary "@$work/inbounds-patch.json" "$url/api/inbounds" >/dev/null
 fi
 
 log 'Проверка HTTPS через Xray и статуса ноды'
+public_url=$(panel_url "$domain" 443)
 for ((attempt = 0; attempt < 15; attempt++)); do
-    if public_api "$url/api/health" >/dev/null 2>&1; then break; fi
+    if public_api "$public_url/api/health" >/dev/null 2>&1; then break; fi
     sleep 1
 done
-public_api "$url/api/health" >/dev/null
-public_api --cookie "$work/cookies" "$url/api/nodes" |
+public_api "$public_url/api/health" >/dev/null
+request --noproxy '*' --resolve "$domain:80:127.0.0.1" "http://$domain/" >/dev/null
+panel_api "$url/panel/" >/dev/null
+panel_api --cookie "$work/cookies" "$url/api/nodes" |
     jq -e 'any(.nodes[]; .id == "local" and .status == "online")' >/dev/null ||
     die 'Xray не вышел в online. Проверьте journalctl -u ez-x.'
 
 printf 'Панель: %s/panel/\nЛогин: admin\nПароль: %s\n' "$url" "$password" >"$work/access"
 install -o root -g root -m 0600 "$work/access" "$access_file"
-mv -T -- "$pending" "$install_dir/installed"
-rm -f -- "$pending_password"
-cat "$access_file"
-printf '\nСохраните данные и удалите файл: sudo rm -- %s\n' "$access_file"
+if [[ $provider == freemyip ]]; then enable_freemyip_timer; fi
+printf '%s\n' "$port" >"$work/panel-port"
+install_atomic "$work/panel-port" "$port_file" 0600
+printf '%s\n' "$domain" >"$work/installed"
+install_atomic "$work/installed" "$install_dir/installed" 0600
+rm -f -- "$pending" "$pending_password"
+success 'Установка EZ-X завершена.'
+while IFS= read -r line; do success "$line"; done <"$access_file"
+log "Сохраните данные и удалите файл командой sudo rm -- $access_file"

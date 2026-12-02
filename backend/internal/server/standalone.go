@@ -94,6 +94,8 @@ func (s *Server) clientResult(w http.ResponseWriter, r *http.Request, err error)
 	switch {
 	case errors.Is(err, standalone.ErrNotFound):
 		httpError(w, http.StatusNotFound, err.Error())
+	case errors.Is(err, standalone.ErrClientNameTaken):
+		httpError(w, http.StatusConflict, err.Error())
 	case err != nil:
 		httpError(w, http.StatusBadRequest, err.Error())
 	default:

@@ -1,12 +1,19 @@
 import { i18n, type Lang } from '../i18n'
 import { icons } from '../icons'
 import { esc, $ } from '../util'
-import { api, ApiError } from '../api'
+import { api, ApiError, type APIKey } from '../api'
+import { colorModes, editorThemes, getAppearance, palettes, setAppearancePreference } from '../appearance'
 import type { PanelSettings } from '../types'
 import { setPanelName } from '../branding'
 import { apiReference } from './api-reference'
 
 const tr = (key: string) => esc(i18n.t('standalone.' + key))
+const settingsTr = (key: string) => esc(i18n.t('settings.' + key))
+const appearanceControls = [
+  { field: 'mode', options: colorModes },
+  { field: 'palette', options: palettes },
+  { field: 'editor', options: editorThemes },
+] as const
 
 export function renderSettings(container: HTMLElement): void {
   container.innerHTML = `
@@ -28,6 +35,18 @@ export function renderSettings(container: HTMLElement): void {
         </select>
       </div>
     </div>
+
+    <section class="card settings-section">
+      <h2>${settingsTr('appearance')}</h2>
+      <div class="standalone-fields">
+        ${appearanceControls.map(({ field, options }) => `
+          <label class="field"><span>${settingsTr(field)}</span>
+            <select data-appearance="${field}">
+              ${options.map((value) => `<option value="${value}">${settingsTr(value)}</option>`).join('')}
+            </select>
+          </label>`).join('')}
+      </div>
+    </section>
 
     <form class="card settings-section" data-branding>
       <label class="field"><span>${esc(i18n.t('settings.panelName'))}</span>
@@ -91,6 +110,25 @@ export function renderSettings(container: HTMLElement): void {
         </button>
       </form>
     </div>
+    <section class="card settings-section" data-api-keys>
+      <h2>${settingsTr('apiKeys')}</h2>
+      <form data-key-form>
+        <fieldset disabled>
+          <label class="field"><span>${settingsTr('keyName')}</span>
+            <input name="name" required maxlength="80" autocomplete="off">
+          </label>
+          <button type="submit" class="btn primary">${settingsTr('createKey')}</button>
+          <ul class="api-key-list" data-key-list></ul>
+        </fieldset>
+      </form>
+      <div data-new-key hidden>
+        <label class="field"><span>${settingsTr('keyOnce')}</span>
+          <input readonly data-key-token autocomplete="off" spellcheck="false">
+        </label>
+        <button type="button" class="btn" data-copy-key>${settingsTr('copyKey')}</button>
+      </div>
+      <p data-key-status role="status" hidden></p>
+    </section>
     <details class="card settings-section api-reference">
       <summary>${esc(i18n.t('settings.apiReference'))}</summary>
       <article lang="ru">${apiReference()}</article>
@@ -99,6 +137,14 @@ export function renderSettings(container: HTMLElement): void {
   const select = $('#lang-select', container) as HTMLSelectElement
   select.value = i18n.lang
   select.addEventListener('change', () => i18n.set(select.value as Lang))
+
+  const appearance = getAppearance()
+  for (const { field } of appearanceControls) {
+    const control = $<HTMLSelectElement>(`[data-appearance=${field}]`, container)
+    control.value = appearance[field]
+    control.addEventListener('change', () => setAppearancePreference(field, control.value))
+  }
+  initAPIKeys($('[data-api-keys]', container))
 
   // --- Смена учётных данных ---
   const form = $('#creds-form', container) as HTMLFormElement
@@ -242,4 +288,79 @@ export function renderSettings(container: HTMLElement): void {
     nameInput.disabled = nameSubmit.disabled = false
     networkFields.disabled = false
   }).catch((error: Error) => showNetworkMessage(error.message, true))
+}
+
+function initAPIKeys(section: HTMLElement): void {
+  const form = $<HTMLFormElement>('[data-key-form]', section)
+  const fields = $<HTMLFieldSetElement>('fieldset', form)
+  const input = $<HTMLInputElement>('[name=name]', form)
+  const keyList = $('[data-key-list]', section)
+  const newKey = $('[data-new-key]', section)
+  const token = $<HTMLInputElement>('[data-key-token]', section)
+  const status = $('[data-key-status]', section)
+  let keys: APIKey[] = []
+  const date = new Intl.DateTimeFormat(i18n.lang, { dateStyle: 'medium' })
+
+  function showMessage(value: string, failed = false): void {
+    status.textContent = value
+    status.className = failed ? 'standalone-error' : 'muted'
+    status.hidden = !value
+  }
+
+  function render(): void {
+    keyList.innerHTML = keys.map((key) => `
+      <li><div><strong>${esc(key.name)}</strong> <time class="muted" datetime="${esc(key.created_at)}">${esc(date.format(new Date(key.created_at)))}</time></div>
+        <button type="button" class="btn ghost" data-revoke="${esc(key.id)}">${settingsTr('revokeKey')}</button>
+      </li>`).join('')
+  }
+
+  async function run(operation: () => Promise<void>): Promise<void> {
+    fields.disabled = true
+    showMessage('')
+    try {
+      await operation()
+      render()
+    } catch (error) {
+      showMessage((error as Error).message, true)
+    } finally {
+      fields.disabled = false
+    }
+  }
+
+  form.addEventListener('submit', (event) => {
+    event.preventDefault()
+    if (fields.disabled || !input.value.trim()) return
+    void run(async () => {
+      const { token: secret, ...created } = await api.createAPIKey(input.value)
+      keys.push(created)
+      input.value = ''
+      token.value = secret
+      newKey.dataset.id = created.id
+      newKey.hidden = false
+    })
+  })
+
+  keyList.addEventListener('click', (event) => {
+    const id = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-revoke]')?.dataset.revoke
+    if (!id || fields.disabled || !confirm(i18n.t('settings.confirmRevokeKey'))) return
+    void run(async () => {
+      keys = (await api.revokeAPIKey(id)).keys
+      if (newKey.dataset.id === id) {
+        newKey.hidden = true
+        token.value = ''
+      }
+    })
+  })
+
+  $('[data-copy-key]', section).addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(token.value)
+      showMessage(i18n.t('standalone.copied'))
+    } catch {
+      token.focus()
+      token.select()
+    }
+  })
+
+  void run(async () => { keys = (await api.listAPIKeys()).keys })
 }

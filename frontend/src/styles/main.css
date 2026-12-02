@@ -1,11 +1,10 @@
-/* ================= VLESS Panel — тёмная тема, оранжевый градиент ================= */
-
 @import '@fontsource/montserrat/400.css';
 @import '@fontsource/montserrat/500.css';
 @import '@fontsource/montserrat/600.css';
 @import '@fontsource/montserrat/700.css';
 
 :root {
+  color-scheme: dark;
   --bg: #0e1117;
   --bg-soft: #131824;
   --panel: #171d2b;
@@ -15,7 +14,12 @@
   --muted: #8b95aa;
   --accent: #ff7d2e;
   --accent-2: #ffa426;
-  --grad: linear-gradient(135deg, #ffa426, #ff5722);
+  --accent-deep: #ff9249;
+  --grad: linear-gradient(135deg, var(--accent-2), var(--accent-deep));
+  --accent-ink: #16191d;
+  --danger-text: #ffaab4;
+  --warning-text: #ffc98f;
+  --info-text: #b9d1ff;
   --ok-green: #2ecc71;
   --danger: #ff5c6c;
   --warn: #f0b34e;
@@ -23,6 +27,59 @@
   --radius: 0;
   --shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
   --sidebar-w: 236px;
+}
+
+:root[data-color-mode='light'] {
+  color-scheme: light;
+  --bg: #edf2f8;
+  --bg-soft: #f5f7fb;
+  --panel: #fff;
+  --panel-2: #e7edf5;
+  --border: #c9d4e4;
+  --text: #19253a;
+  --muted: #506078;
+  --ok-green: #147843;
+  --danger: #bd2744;
+  --danger-text: #a71c36;
+  --warn: #9c5e0a;
+  --warning-text: #784503;
+  --crit: #bd2744;
+  --info-text: #214f91;
+  --shadow: 0 8px 28px rgb(22 45 77 / 12%);
+}
+
+:root[data-palette='blue'] {
+  --accent: #478cf1;
+  --accent-2: #6ea8f7;
+  --accent-deep: #649ef0;
+}
+
+:root[data-palette='green'] {
+  --accent: #36a381;
+  --accent-2: #72d3ad;
+  --accent-deep: #55bf99;
+}
+
+:root[data-color-mode='light'][data-palette='amber'] { --accent: #9c450c; }
+:root[data-color-mode='light'][data-palette='blue'] { --accent: #245db0; }
+:root[data-color-mode='light'][data-palette='green'] { --accent: #17684e; }
+
+.api-key-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.api-key-list:not(:empty) { margin-top: 12px; }
+.api-key-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: anywhere;
 }
 
 * {
@@ -87,21 +144,21 @@ code {
   transition: background 0.15s, border-color 0.15s, transform 0.05s;
 }
 .btn:hover {
-  background: #232c42;
-  border-color: #34405e;
+  background: color-mix(in srgb, var(--panel-2), var(--text) 6%);
+  border-color: color-mix(in srgb, var(--border), var(--text) 14%);
 }
 .btn:active {
   transform: translateY(1px);
 }
 .btn.primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #fff;
+  background: var(--accent-2);
+  border-color: var(--accent-2);
+  color: var(--accent-ink);
   font-weight: 600;
 }
 .btn.primary:hover {
-  background: #da6200;
-  border-color: #b15000
+  background: var(--accent-deep);
+  border-color: var(--accent-deep);
 }
 .btn.ghost {
   background: transparent;
@@ -135,8 +192,8 @@ select {
 }
 input:focus,
 select:focus {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(255, 125, 46, 0.2);
+  border-color: var(--accent-2);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent);
 }
 
 .field {
@@ -429,8 +486,8 @@ textarea.xray-json {
   justify-content: center;
   padding: 24px;
   background:
-    radial-gradient(800px 500px at 15% 0%, rgba(255, 125, 46, 0.14), transparent 60%),
-    radial-gradient(700px 500px at 90% 100%, rgba(255, 164, 38, 0.1), transparent 60%),
+    radial-gradient(800px 500px at 15% 0%, color-mix(in srgb, var(--accent) 14%, transparent), transparent 60%),
+    radial-gradient(700px 500px at 90% 100%, color-mix(in srgb, var(--accent-2) 10%, transparent), transparent 60%),
     var(--bg);
 }
 
@@ -452,9 +509,9 @@ textarea.xray-json {
   align-items: center;
   justify-content: center;
   border-radius: 20%;
-  color: #fff;
+  color: var(--accent-ink);
   background: var(--grad);
-  box-shadow: 0 8px 24px rgba(255, 125, 46, 0.35);
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--accent) 35%, transparent);
 }
 .login-card h1 {
   font-size: 1.3rem;
@@ -466,18 +523,18 @@ textarea.xray-json {
   text-align: left;
 }
 .form-error {
-  background: rgba(255, 92, 108, 0.12);
-  border: 1px solid rgba(255, 92, 108, 0.4);
-  color: #ffaab4;
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--danger) 40%, transparent);
+  color: var(--danger-text);
   border-radius: 0;
   padding: 9px 12px;
   font-size: 0.85rem;
   margin-bottom: 14px;
 }
 .form-success {
-  background: rgba(255, 164, 38, 0.1);
-  border: 1px solid rgba(255, 125, 46, 0.45);
-  color: #ffc98f;
+  background: color-mix(in srgb, var(--accent-2) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  color: var(--warning-text);
   border-radius: 0;
   padding: 9px 12px;
   font-size: 0.85rem;
@@ -518,7 +575,7 @@ textarea.xray-json {
   justify-content: center;
   width: 36px;
   height: 36px;
-  color: #fff;
+  color: var(--accent-ink);
   border-radius: 20%;
   background: var(--grad);
   flex-shrink: 0;
@@ -554,7 +611,7 @@ textarea.xray-json {
   color: var(--text);
 }
 .nav-link.active {
-  background: rgba(255, 125, 46, 0.14);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
   color: var(--accent);
   font-weight: 600;
 }
@@ -612,18 +669,18 @@ textarea.xray-json {
 }
 .pill.ok {
   color: var(--ok-green);
-  border-color: rgba(46, 204, 113, 0.4);
-  background: rgba(46, 204, 113, 0.08);
+  border-color: color-mix(in srgb, var(--ok-green) 40%, transparent);
+  background: color-mix(in srgb, var(--ok-green) 8%, transparent);
 }
 .pill.err {
   color: var(--danger);
-  border-color: rgba(255, 92, 108, 0.4);
-  background: rgba(255, 92, 108, 0.08);
+  border-color: color-mix(in srgb, var(--danger) 40%, transparent);
+  background: color-mix(in srgb, var(--danger) 8%, transparent);
 }
 .pill.accent {
   color: var(--accent);
-  border-color: rgba(255, 125, 46, 0.4);
-  background: rgba(255, 125, 46, 0.08);
+  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
 }
 .pill.live {
   color: var(--muted);
@@ -693,9 +750,9 @@ textarea.xray-json {
   flex-shrink: 0;
 }
 .banner.info {
-  background: rgba(255, 125, 46, 0.07);
-  border-color: rgba(255, 125, 46, 0.3);
-  color: #b9d1ff;
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 30%, transparent);
+  color: var(--info-text);
 }
 .banner.soon {
   background: var(--panel);
@@ -716,7 +773,7 @@ textarea.xray-json {
   justify-content: center;
   border-radius: 0;
   color: var(--accent);
-  background: rgba(255, 125, 46, 0.1);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
 }
 
 .settings-kv {
@@ -767,23 +824,23 @@ textarea.xray-json {
 }
 .stat-icon.cpu {
   color: var(--accent);
-  background: rgba(255, 125, 46, 0.12);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
 }
 .stat-icon.mem {
-  color: var(--accent-2);
-  background: rgba(255, 164, 38, 0.12);
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent-2) 12%, transparent);
 }
 .stat-icon.swap {
   color: var(--crit);
-  background: rgba(255, 92, 108, 0.12);
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
 }
 .stat-icon.net {
-  color: #f0b34e;
-  background: rgba(240, 179, 78, 0.12);
+  color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 12%, transparent);
 }
 .stat-icon.nodes {
   color: var(--accent);
-  background: rgba(255, 125, 46, 0.12);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
 }
 
 .progress {

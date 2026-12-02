@@ -50,6 +50,7 @@ if [[ $# == 1 && $1 == --update ]]; then
         die 'Отсутствуют файлы установки удалённой ноды. Первичная установка описана в node/README.md.'
     fi
 elif [[ $# == 5 ]]; then
+    command -v ss shuf >/dev/null || die 'Установите необходимые пакеты: iproute2 coreutils.'
     domain=$1
     cert=$2
     key=$3
@@ -66,6 +67,23 @@ elif [[ $# == 5 ]]; then
         die 'Сертификат должен соответствовать домену ноды.'
     [[ ! -f $config_dir/node.env ]] ||
         die 'Настройки ноды уже существуют. Для обновления выполните sudo bash node/install.sh --update.'
+    free_port() {
+        local transport=$1 skip=${2:-} skip_other=${3:-} candidate candidates sockets
+        candidates=$(shuf -i 3000-3999) || die 'Не удалось выбрать случайный порт.'
+        while IFS= read -r candidate; do
+            [[ $candidate != "$skip" && $candidate != "$skip_other" && $candidate != 3659 ]] || continue
+            sockets=$(ss -H -an"$transport" "sport = :$candidate") || die 'Не удалось проверить занятые порты.'
+            if [[ -z $sockets ]]; then
+                printf '%s\n' "$candidate"
+                return
+            fi
+        done <<< "$candidates"
+        die 'Нет свободного порта в диапазоне 3000–3999.'
+    }
+    api_port=$(free_port t) || exit 1
+    vless_port=$(free_port t "$api_port") || exit 1
+    hysteria_port=$(free_port u "$api_port" "$vless_port") || exit 1
+    printf 'Порты ноды: HTTPS API %s/tcp, VLESS %s/tcp, Hysteria2 %s/udp.\n' "$api_port" "$vless_port" "$hysteria_port"
 else
     usage
     exit 1
@@ -115,6 +133,9 @@ PLP_NODE_TOKEN=$token
 PLP_NODE_DOMAIN=$domain
 PLP_NODE_REALITY_SNI=$reality_sni
 PLP_NODE_REALITY_TARGET=$reality_target
+PLP_NODE_LISTEN=:$api_port
+PLP_NODE_VLESS_PORT=$vless_port
+PLP_NODE_HYSTERIA_PORT=$hysteria_port
 EOF
     mv -f -- "$config_dir/.node.env.new" "$config_dir/node.env"
 fi
@@ -126,12 +147,15 @@ systemctl enable ez-x-node.service
 systemctl restart ez-x-node.service
 
 domain=$(sed -n 's/^PLP_NODE_DOMAIN=//p' "$config_dir/node.env")
+api_listen=$(sed -n 's/^PLP_NODE_LISTEN=//p' "$config_dir/node.env")
+api_port=${api_listen##*:}
+api_port=${api_port:-8443}
 sed -n 's/^PLP_NODE_TOKEN=/Authorization: Bearer /p' "$config_dir/node.env" >"$work/header"
 for ((attempt=0; attempt<15; attempt++)); do
-    if curl --noproxy '*' --silent --fail --max-time 2 --resolve "$domain:8443:127.0.0.1" \
-        -H "@$work/header" "https://$domain:8443/v1/config" |
+    if curl --noproxy '*' --silent --fail --max-time 2 --resolve "$domain:$api_port:127.0.0.1" \
+        -H "@$work/header" "https://$domain:$api_port/v1/config" |
         jq -e '.core.state == "online"' >/dev/null; then
-        printf '\nАдрес API ноды: https://%s:8443\nТокен: ' "$domain"
+        printf '\nАдрес API ноды: https://%s:%s\nТокен: ' "$domain" "$api_port"
         sed -n 's/^PLP_NODE_TOKEN=//p' "$config_dir/node.env"
         exit 0
     fi

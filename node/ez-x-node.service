@@ -9,7 +9,6 @@ DynamicUser=yes
 StateDirectory=ez-x-node
 StateDirectoryMode=0700
 EnvironmentFile=/etc/ez-x-node/node.env
-Environment=PLP_NODE_LISTEN=:8443
 Environment=PLP_NODE_STATE=/var/lib/ez-x-node/node-state.json
 Environment=PLP_XRAY_BINARY=/usr/local/lib/ez-x-node/xray
 Environment=XRAY_LOCATION_ASSET=/usr/local/lib/ez-x-node

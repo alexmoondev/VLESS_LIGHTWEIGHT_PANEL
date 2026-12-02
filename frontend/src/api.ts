@@ -1,5 +1,11 @@
 import type { ClientInput, ClientSnapshot, ExternalInbound, InboundChoice, InboundResponse, IPDashboard, IPGroup, NodeInfo, PanelSettings, PanelSettingsInput, SubscriptionAppearance, XrayConfiguration } from './types'
 
+export interface APIKey {
+  id: string
+  name: string
+  created_at: string
+}
+
 const inboundPath = (nodeId?: string) => nodeId ? '/api/nodes/' + encodeURIComponent(nodeId) + '/inbounds' : '/api/inbounds'
 
 // Мини-клиент API. Все запросы идут с cookie-сессией (same-origin).
@@ -45,6 +51,11 @@ export const api = {
   logout: () => request<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
 
   me: () => request<{ username: string }>('/api/auth/me'),
+  listAPIKeys: () => request<{ keys: APIKey[] }>('/api/keys'),
+  createAPIKey: (name: string) => request<APIKey & { token: string }>('/api/keys', {
+    method: 'POST', body: JSON.stringify({ name }),
+  }),
+  revokeAPIKey: (id: string) => request<{ keys: APIKey[] }>('/api/keys/' + encodeURIComponent(id), { method: 'DELETE' }),
   branding: () => request<{ name: string }>('/api/branding'),
   saveBranding: (name: string) => request<{ name: string }>('/api/branding', {
     method: 'PUT', body: JSON.stringify({ name }),

@@ -40,3 +40,17 @@ func TestNodeLeaseRemovesManagedCredentials(t *testing.T) {
 		t.Fatal("credentials survived a restart without a fresh lease")
 	}
 }
+
+func TestNodeInitialPortsPersist(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "node-state.json")
+	manager, err := NewNode(path, "node.example", "")
+	must(t, err)
+	must(t, manager.InitializeNodeWithPorts("site.example", "site.example:443", "fullchain.pem", "privkey.pem", NodePorts{VLESS: 3123, Hysteria: 3456}))
+	manager, err = NewNode(path, "node.example", "")
+	must(t, err)
+	must(t, manager.InitializeNodeWithPorts("site.example", "site.example:443", "", "", NodePorts{VLESS: 3124, Hysteria: 3457}))
+	catalog := manager.NodeCatalog()
+	if catalog["VLESS_XHTTP_REALITY"].Port != 3123 || catalog["LV_Hysteria2"].Port != 3456 {
+		t.Fatalf("expected the original inbound ports: %+v", catalog)
+	}
+}

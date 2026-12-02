@@ -20,7 +20,7 @@ export function renderNodes(container: HTMLElement): () => void {
       <form>
         <h2>${tr('add')}</h2>
         <label class="field"><span>${tr('name')}</span><input name="name" maxlength="128" required></label>
-        <label class="field"><span>${tr('origin')}</span><input type="url" name="origin" placeholder="https://node.example.com:8443" required></label>
+        <label class="field"><span>${tr('origin')}</span><input type="url" name="origin" placeholder="https://node.example.com:3074" required></label>
         <label class="field"><span>${tr('token')}</span><input type="password" name="token" autocomplete="off" pattern="[0-9A-Fa-f]{64}" required></label>
         <div class="standalone-actions">
           <button class="btn primary" type="submit">${tr('add')}</button>

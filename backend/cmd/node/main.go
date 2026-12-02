@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -33,7 +34,11 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	if err := manager.InitializeNode(os.Getenv("PLP_NODE_REALITY_SNI"), os.Getenv("PLP_NODE_REALITY_TARGET"), cert, key); err != nil {
+	ports := standalone.NodePorts{
+		VLESS:    nodePort("PLP_NODE_VLESS_PORT"),
+		Hysteria: nodePort("PLP_NODE_HYSTERIA_PORT"),
+	}
+	if err := manager.InitializeNodeWithPorts(os.Getenv("PLP_NODE_REALITY_SNI"), os.Getenv("PLP_NODE_REALITY_TARGET"), cert, key, ports); err != nil {
 		log.Fatal(err)
 	}
 	listen := os.Getenv("PLP_NODE_LISTEN")
@@ -76,4 +81,16 @@ func main() {
 	if !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
 	}
+}
+
+func nodePort(name string) int {
+	value := os.Getenv(name)
+	if value == "" {
+		return 0
+	}
+	port, err := strconv.Atoi(value)
+	if err != nil || port < 1 || port > 65535 {
+		log.Fatalf("%s must be a valid port", name)
+	}
+	return port
 }

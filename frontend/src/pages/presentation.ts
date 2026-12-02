@@ -3,6 +3,7 @@ import { panelName } from '../branding'
 import { i18n } from '../i18n'
 import type { SubscriptionAppearance } from '../types'
 import { $, esc } from '../util'
+import type { editHTML } from './ace'
 
 const tr = (key: string) => esc(i18n.t('custom.' + key))
 const save = () => esc(i18n.t('standalone.save'))
@@ -13,7 +14,7 @@ function message(node: HTMLElement, value: string, error = false): void {
   node.className = error ? 'standalone-error' : 'muted'
 }
 
-export function renderSelfSNI(container: HTMLElement): void {
+export function renderSelfSNI(container: HTMLElement): () => void {
   container.innerHTML = `
     <header class="page-header"><h1>${tr('selfSNI')}</h1></header>
     <form class="card standalone-card">
@@ -22,6 +23,7 @@ export function renderSelfSNI(container: HTMLElement): void {
         <label class="field"><span>HTML</span>
           <textarea class="xray-json" name="html" spellcheck="false"></textarea>
         </label>
+        <div class="xray-json" data-html-editor hidden></div>
         <div class="standalone-actions">
           <button class="btn primary" type="submit">${save()}</button>
           <button class="btn" type="button" data-preview>${tr('preview')}</button>
@@ -35,40 +37,66 @@ export function renderSelfSNI(container: HTMLElement): void {
   const form = $<HTMLFormElement>('form', container)
   const fields = $<HTMLFieldSetElement>('fieldset', form)
   const html = $<HTMLTextAreaElement>('textarea', form)
+  const editorHost = $('[data-html-editor]', form)
   const preview = $<HTMLIFrameElement>('iframe', form)
   const reset = $<HTMLButtonElement>('[data-reset]', form)
   const status = $('[data-message]', form)
+  let editor: ReturnType<typeof editHTML> | undefined
+  let disposed = false
+  const currentHTML = () => editor?.getValue() ?? html.value
+  const setBusy = (busy: boolean) => {
+    fields.disabled = busy
+    editor?.setReadOnly(busy)
+  }
   const show = (data: { html: string; custom: boolean }) => {
     html.value = data.html
+    if (editor && editor.getValue() !== data.html) editor.setValue(data.html, -1)
     reset.disabled = !data.custom
     preview.hidden = true
   }
   const update = async (value: string) => {
-    fields.disabled = true
+    setBusy(true)
     try {
       show(await api.saveSelfSNI(value))
       message(status, saved())
     } catch (error) {
       message(status, (error as Error).message, true)
     } finally {
-      fields.disabled = false
+      setBusy(false)
     }
   }
   form.addEventListener('submit', (event) => {
     event.preventDefault()
-    void update(html.value)
+    if (!fields.disabled) void update(currentHTML())
   })
   reset.addEventListener('click', () => void update(''))
   $('[data-preview]', form).addEventListener('click', () => {
     const policy = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data: https:; base-uri 'none'; form-action 'none'">`
-    preview.srcdoc = '<!doctype html>' + policy + html.value.replace(/^\s*<!doctype\s+html\s*>/i, '')
+    preview.srcdoc = '<!doctype html>' + policy + currentHTML().replace(/^\s*<!doctype\s+html\s*>/i, '')
     preview.hidden = false
   })
   void api.selfSNI().then((data) => {
     show(data)
-    fields.disabled = false
+    setBusy(false)
     message(status, '')
   }).catch((error: Error) => message(status, error.message, true))
+  void import('./ace').then(async ({ editHTML }) => {
+    await import('ace-builds/src-noconflict/mode-html')
+    if (disposed) return
+    const focused = document.activeElement === html
+    editorHost.hidden = false
+    editor = editHTML(editorHost, html.value)
+    editor.setReadOnly(fields.disabled)
+    $<HTMLLabelElement>('label', form).hidden = true
+    if (focused) editor.focus()
+  }).catch(() => {
+    editorHost.hidden = true
+  })
+  return () => {
+    disposed = true
+    editor?.destroy()
+    editor = undefined
+  }
 }
 
 export function renderSubscriptionAppearance(container: HTMLElement): void {
