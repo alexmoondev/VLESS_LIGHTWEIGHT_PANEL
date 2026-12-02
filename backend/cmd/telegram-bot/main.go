@@ -17,7 +17,16 @@ func main() {
 	configPath := flag.String("config", "telegram-bot.json", "Path to the add-on manifest")
 	tokenPath := flag.String("token-file", "", "Path to the Telegram bot token")
 	check := flag.Bool("check", false, "Validate the manifest without connecting to Telegram")
+	registerDir := flag.String("register-dir", "", "Register the add-on in the panel's add-ons directory")
 	flag.Parse()
+
+	if *registerDir != "" {
+		catalog := addons.Catalog{Dir: *registerDir}
+		if err := catalog.RegisterTelegram(); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 
 	installed, err := addons.LoadTelegram(*configPath)
 	if err != nil {

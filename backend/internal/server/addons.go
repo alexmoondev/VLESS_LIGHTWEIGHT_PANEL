@@ -46,6 +46,10 @@ func (s *Server) handleTelegramAddon(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	installed, err := s.addons.SaveTelegram(settings)
+	if errors.Is(err, os.ErrNotExist) {
+		httpError(w, http.StatusNotFound, "Telegram add-on is not installed")
+		return
+	}
 	if err != nil {
 		log.Printf("save Telegram add-on: %v", err)
 		httpError(w, http.StatusInternalServerError, "could not save Telegram add-on")

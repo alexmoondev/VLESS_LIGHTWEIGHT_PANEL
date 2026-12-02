@@ -27,7 +27,8 @@ type Manifest struct {
 
 type Telegram struct {
 	Manifest
-	Settings telegrambot.Config `json:"settings"`
+	Registered bool               `json:"registered,omitempty"`
+	Settings   telegrambot.Config `json:"settings"`
 }
 
 type Catalog struct {
@@ -48,12 +49,19 @@ func (c Catalog) List() ([]Manifest, error) {
 		if !found || !addonID.MatchString(id) || !entry.Type().IsRegular() {
 			continue
 		}
-		var manifest Manifest
-		if err := readManifest(filepath.Join(c.Dir, entry.Name()), &manifest); err != nil {
+		var metadata struct {
+			Manifest
+			Registered bool `json:"registered"`
+		}
+		if err := readManifest(filepath.Join(c.Dir, entry.Name()), &metadata); err != nil {
 			return nil, fmt.Errorf("read add-on %s: %w", id, err)
 		}
+		manifest := metadata.Manifest
 		if manifest.ID != id || strings.TrimSpace(manifest.Name) == "" || strings.TrimSpace(manifest.Version) == "" {
 			return nil, fmt.Errorf("invalid manifest for add-on %s", id)
+		}
+		if id == TelegramID && !metadata.Registered {
+			continue
 		}
 		installed = append(installed, manifest)
 	}
@@ -61,8 +69,14 @@ func (c Catalog) List() ([]Manifest, error) {
 }
 
 func (c Catalog) Telegram() (Telegram, error) {
-	return LoadTelegram(filepath.Join(c.Dir, TelegramID+".json"))
+	installed, err := LoadTelegram(c.telegramPath())
+	if err == nil && !installed.Registered {
+		return Telegram{}, os.ErrNotExist
+	}
+	return installed, err
 }
+
+func (c Catalog) telegramPath() string { return filepath.Join(c.Dir, TelegramID+".json") }
 
 func LoadTelegram(path string) (Telegram, error) {
 	var installed Telegram
@@ -78,21 +92,47 @@ func LoadTelegram(path string) (Telegram, error) {
 	return installed, nil
 }
 
-func (c Catalog) SaveTelegram(settings telegrambot.Config) (Telegram, error) {
-	installed := Telegram{
-		Manifest: Manifest{ID: TelegramID, Name: "Telegram Bot Builder", Version: "0.1.0"},
-		Settings: settings,
+func (c Catalog) RegisterTelegram() error {
+	installed, err := LoadTelegram(c.telegramPath())
+	create := errors.Is(err, os.ErrNotExist)
+	if create {
+		installed = Telegram{
+			Manifest: Manifest{ID: TelegramID, Name: "Telegram Bot Builder", Version: "0.1.0"},
+			Settings: telegrambot.Config{Welcome: "Привет! Введите /help, чтобы увидеть доступные команды.", Commands: []telegrambot.Command{}},
+		}
+	} else if err != nil || installed.Registered {
+		return err
 	}
-	raw, err := json.MarshalIndent(installed, "", "  ")
+	installed.Registered = true
+	err = c.writeTelegram(installed, create)
+	if create && errors.Is(err, os.ErrExist) {
+		_, err = c.Telegram()
+	}
+	return err
+}
+
+func (c Catalog) SaveTelegram(settings telegrambot.Config) (Telegram, error) {
+	installed, err := c.Telegram()
 	if err != nil {
 		return Telegram{}, err
 	}
-	if err := os.MkdirAll(c.Dir, 0o700); err != nil {
-		return Telegram{}, err
+	installed.Settings = settings
+	return installed, c.writeTelegram(installed, false)
+}
+
+func (c Catalog) writeTelegram(installed Telegram, create bool) error {
+	raw, err := json.MarshalIndent(installed, "", "  ")
+	if err != nil {
+		return err
+	}
+	if create {
+		if err := os.MkdirAll(c.Dir, 0o700); err != nil {
+			return err
+		}
 	}
 	file, err := os.CreateTemp(c.Dir, ".addon-*")
 	if err != nil {
-		return Telegram{}, err
+		return err
 	}
 	defer os.Remove(file.Name())
 	_, writeErr := file.Write(raw)
@@ -100,12 +140,12 @@ func (c Catalog) SaveTelegram(settings telegrambot.Config) (Telegram, error) {
 		writeErr = file.Sync()
 	}
 	if err := errors.Join(writeErr, file.Close()); err != nil {
-		return Telegram{}, err
+		return err
 	}
-	if err := os.Rename(file.Name(), filepath.Join(c.Dir, TelegramID+".json")); err != nil {
-		return Telegram{}, err
+	if create {
+		return os.Link(file.Name(), c.telegramPath())
 	}
-	return installed, nil
+	return os.Rename(file.Name(), c.telegramPath())
 }
 
 func readManifest(path string, value any) error {

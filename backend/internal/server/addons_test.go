@@ -3,10 +3,12 @@ package server
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"vlesspanel/backend/internal/addons"
 	"vlesspanel/backend/internal/auth"
 	"vlesspanel/backend/internal/config"
 	"vlesspanel/backend/web"
@@ -48,9 +50,30 @@ func TestAddonCatalogAndTelegramSettings(t *testing.T) {
 	}
 	request("GET", bot, "", true, 404)
 	request("PUT", bot, `{"welcome":"No","commands":[]}`, false, 401)
+	request("PUT", bot, `{"welcome":"Cannot install from the API","commands":[]}`, true, 404)
+	if err := os.MkdirAll(panel.addons.Dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	legacy := filepath.Join(panel.addons.Dir, addons.TelegramID+".json")
+	if err := os.WriteFile(legacy, []byte(`{"id":"telegram-bot","name":"Telegram Bot Builder","version":"0.1.0","settings":{"welcome":"Existing welcome","commands":[]}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := request("GET", catalog, "", true, 200); got != "{\"addons\":[]}\n" {
+		t.Fatalf("unregistered legacy settings appeared in the catalog: %s", got)
+	}
+	request("GET", bot, "", true, 404)
+	if err := panel.addons.RegisterTelegram(); err != nil {
+		t.Fatal(err)
+	}
+	if got := request("GET", bot, "", true, 200); !strings.Contains(got, "Existing welcome") {
+		t.Fatalf("registration changed the saved welcome: %s", got)
+	}
 	request("PUT", bot, `{"welcome":"Hello","commands":[{"name":"/SUPPORT","description":"Links","reply":"Go here"}]}`, true, 200)
 	request("PUT", bot, `{"welcome":"Rejected","commands":[{"name":"help","description":"Reserved","reply":"Bad"}]}`, true, 400)
 	request("PUT", bot, `{"welcome":"Updated","commands":[{"name":"support","description":"Links","reply":"Go here"}]}`, true, 200)
+	if err := panel.addons.RegisterTelegram(); err != nil {
+		t.Fatal(err)
+	}
 
 	panel, err = New(cfg, web.Dist)
 	if err != nil {

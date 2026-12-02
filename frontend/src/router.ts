@@ -1,4 +1,5 @@
-import { api } from './api'
+import { addonPages } from './addon-pages'
+import { api, type Addon } from './api'
 import { i18n } from './i18n'
 import { buildShell } from './layout'
 import { renderLogin } from './pages/login'
@@ -16,6 +17,23 @@ const app = document.getElementById('app')!
 
 type PageRender = (el: HTMLElement) => void | (() => void)
 
+function lazyPage(load: () => Promise<PageRender>): PageRender {
+  return (el) => {
+    let active = true
+    let dispose: void | (() => void)
+    el.textContent = i18n.t('common.loading')
+    void load().then((renderPage) => {
+      if (active) dispose = renderPage(el)
+    }).catch(() => {
+      if (active) el.textContent = i18n.t('addons.loadError')
+    })
+    return () => {
+      active = false
+      dispose?.()
+    }
+  }
+}
+
 const pages: Record<string, PageRender> = {
   '/': renderDashboard,
   '/geo': (el) => {
@@ -31,26 +49,23 @@ const pages: Record<string, PageRender> = {
   '/self-sni': renderSelfSNI,
   '/inbounds/external': renderExternalInbounds,
   '/settings': renderSettings,
-  '/addons': (el) => {
-    let active = true
-    let dispose: (() => void) | undefined
-    el.textContent = i18n.t('common.loading')
-    void import('./pages/addons').then(({ renderAddons }) => {
-      if (active) dispose = renderAddons(el)
-    }).catch(() => {
-      if (active) el.textContent = i18n.t('addons.loadError')
-    })
-    return () => {
-      active = false
-      dispose?.()
-    }
-  },
 }
 
 let authed: boolean | null = null
 let username = ''
 let cleanup: (() => void) | null = null
 let renderSeq = 0
+let addonCatalog: Promise<Addon[]> | undefined
+
+function loadAddonCatalog(refresh: boolean): Promise<Addon[]> {
+  if (addonCatalog && !refresh) return addonCatalog
+  const pending = api.addons().then(({ addons }) => addons)
+  addonCatalog = pending
+  void pending.catch(() => {
+    if (addonCatalog === pending) addonCatalog = undefined
+  })
+  return pending
+}
 
 function currentPath(): string {
   const h = location.hash.replace(/^#/, '')
@@ -102,12 +117,22 @@ async function render(): Promise<void> {
 
   const [page, query] = path.split('?', 2)
   const nodeId = new URLSearchParams(query).get('node') ?? undefined
+  const addonPage = addonPages.find(({ path }) => path === page)
+  const catalog = loadAddonCatalog(page === '/addons' || Boolean(addonPage))
   const renderPage = page === '/inbounds'
     ? (el: HTMLElement) => renderInbounds(el, nodeId)
-    : pages[page] ?? renderDashboard
+    : page === '/addons'
+      ? lazyPage(async () => {
+        const { renderAddons } = await import('./pages/addons')
+        return (el) => renderAddons(el, catalog)
+      })
+      : addonPage ? lazyPage(addonPage.load) : pages[page] ?? renderDashboard
   app.className = ''
   app.innerHTML = ''
   const shell = buildShell(app, page === '/inbounds/external' ? '/inbounds' : page, username || 'admin')
+  void catalog.then((addons) => {
+    if (seq === renderSeq) shell.showAddons(addons)
+  }).catch(() => {})
   const pageCleanup = renderPage(shell.content)
   cleanup = () => {
     shell.destroy()
@@ -123,6 +148,7 @@ export function rerender(): void {
 async function doLogout(): Promise<void> {
   authed = null
   username = ''
+  addonCatalog = undefined
   navigate('/login')
 }
 
@@ -131,6 +157,7 @@ window.addEventListener('i18n:change', rerender)
 window.addEventListener('auth:unauthorized', () => {
   if (authed !== false) {
     authed = false
+    addonCatalog = undefined
     navigate('/login')
   }
 })

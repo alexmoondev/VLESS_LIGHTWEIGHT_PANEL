@@ -1,11 +1,13 @@
 import { i18n } from './i18n'
 import { icons } from './icons'
-import { api } from './api'
+import { addonPages } from './addon-pages'
+import { api, type Addon } from './api'
 import { esc, $ } from './util'
 import { panelName } from './branding'
 
 export interface Shell {
   content: HTMLElement
+  showAddons: (addons: Addon[]) => void
   destroy: () => void
 }
 
@@ -70,5 +72,19 @@ export function buildShell(root: HTMLElement, currentPath: string, username: str
     }
   })
 
-  return { content: $('#page-content', root), destroy: () => {} }
+  const settingsLink = $('.nav-link[href="#/settings"]', root)
+  return {
+    content: $('#page-content', root),
+    showAddons: (addons) => {
+      for (const page of addonPages) {
+        if (!addons.some(({ id }) => id === page.id)) continue
+        const active = page.path === currentPath
+        settingsLink.insertAdjacentHTML('beforebegin', `
+          <a class="nav-link${active ? ' active' : ''}" href="#${page.path}"${active ? ' aria-current="page"' : ''}>
+            ${icons.addons()} <span>${esc(i18n.t(page.navTitle))}</span>
+          </a>`)
+      }
+    },
+    destroy: () => {},
+  }
 }
