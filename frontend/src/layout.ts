@@ -23,6 +23,7 @@ const navItems: NavItem[] = [
   { path: '/subscription', key: 'custom.subscription', icon: icons.clients },
   { path: '/self-sni', key: 'custom.selfSNI', icon: icons.inbounds },
   { path: '/geo', key: 'ipDash.menu', icon: icons.nodes },
+  { path: '/addons', key: 'addons.title', icon: icons.addons },
   { path: '/settings', key: 'nav.settings', icon: icons.settings },
 ]
 

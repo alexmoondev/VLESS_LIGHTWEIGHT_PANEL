@@ -1,0 +1,23 @@
+[Unit]
+Description=EZ-X Telegram bot add-on
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=ez-x-telegram
+Group=ez-x-telegram
+EnvironmentFile=/etc/ez-x-telegram/bot.env
+ExecStart=/usr/local/bin/ez-x-telegram-bot -config /etc/ez-x-telegram/telegram-bot.json
+Restart=on-failure
+RestartSec=10s
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+
+[Install]
+WantedBy=multi-user.target

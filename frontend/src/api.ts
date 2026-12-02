@@ -6,6 +6,25 @@ export interface APIKey {
   created_at: string
 }
 
+export interface Addon {
+  id: string
+  name: string
+  version: string
+}
+
+export interface TelegramCommand {
+  name: string
+  description: string
+  reply: string
+}
+
+export interface TelegramSettings {
+  welcome: string
+  commands: TelegramCommand[]
+}
+
+type TelegramAddon = Addon & { settings: TelegramSettings }
+
 const inboundPath = (nodeId?: string) => nodeId ? '/api/nodes/' + encodeURIComponent(nodeId) + '/inbounds' : '/api/inbounds'
 
 // Мини-клиент API. Все запросы идут с cookie-сессией (same-origin).
@@ -51,6 +70,11 @@ export const api = {
   logout: () => request<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
 
   me: () => request<{ username: string }>('/api/auth/me'),
+  addons: () => request<{ addons: Addon[] }>('/api/addons'),
+  telegramAddon: () => request<TelegramAddon>('/api/addons/telegram-bot'),
+  saveTelegramAddon: (settings: TelegramSettings) => request<TelegramAddon>('/api/addons/telegram-bot', {
+    method: 'PUT', body: JSON.stringify(settings),
+  }),
   listAPIKeys: () => request<{ keys: APIKey[] }>('/api/keys'),
   createAPIKey: (name: string) => request<APIKey & { token: string }>('/api/keys', {
     method: 'POST', body: JSON.stringify({ name }),

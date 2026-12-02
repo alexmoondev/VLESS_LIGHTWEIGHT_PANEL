@@ -31,6 +31,20 @@ const pages: Record<string, PageRender> = {
   '/self-sni': renderSelfSNI,
   '/inbounds/external': renderExternalInbounds,
   '/settings': renderSettings,
+  '/addons': (el) => {
+    let active = true
+    let dispose: (() => void) | undefined
+    el.textContent = i18n.t('common.loading')
+    void import('./pages/addons').then(({ renderAddons }) => {
+      if (active) dispose = renderAddons(el)
+    }).catch(() => {
+      if (active) el.textContent = i18n.t('addons.loadError')
+    })
+    return () => {
+      active = false
+      dispose?.()
+    }
+  },
 }
 
 let authed: boolean | null = null

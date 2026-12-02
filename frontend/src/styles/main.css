@@ -348,6 +348,31 @@ textarea.xray-json {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
+
+.addon-list {
+  padding-inline-start: 1.25rem;
+  margin: 0 0 1rem;
+}
+
+.addon-command {
+  padding: 1rem;
+  margin: 0 0 .75rem;
+  background: var(--bg-soft);
+  border: 1px solid var(--border);
+}
+
+.addon-preview {
+  margin: 1rem 0;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+}
+
+.addon-reply {
+  padding: .8rem;
+  background: var(--panel-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
   gap: .4rem;
   margin-block: .25rem;
 }

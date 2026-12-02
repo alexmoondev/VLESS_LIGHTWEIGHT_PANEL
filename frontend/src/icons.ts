@@ -13,6 +13,8 @@ export const icons = {
     svg('<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/>', s),
   clients: (s?: number) =>
     svg('<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.2 3.4-5 6.5-5s5.7 1.8 6.5 5"/><circle cx="17.5" cy="9" r="2.5"/><path d="M16 15.5c2.6.3 4.6 1.9 5.5 4.5"/>', s),
+  addons: (s?: number) =>
+    svg('<path d="M9 2v5m6-5v5M6 7h12v3a6 6 0 0 1-12 0V7Zm6 9v6"/>', s),
   settings: (s?: number) =>
     svg('<circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1"/>', s),
   logout: (s?: number) =>

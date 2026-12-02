@@ -4,3 +4,5 @@
 /deploy/freemyip-update.sh text eol=lf
 /node/install.sh text eol=lf
 /node/ez-x-node.service text eol=lf
+/addons/telegram-bot/install.sh text eol=lf
+/addons/telegram-bot/ez-x-telegram-bot.service text eol=lf

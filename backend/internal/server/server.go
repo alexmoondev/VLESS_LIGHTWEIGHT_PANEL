@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"vlesspanel/backend/internal/addons"
 	"vlesspanel/backend/internal/auth"
 	"vlesspanel/backend/internal/config"
 	"vlesspanel/backend/internal/standalone"
@@ -30,6 +31,7 @@ type Server struct {
 	restart       chan struct{}
 	restartOnce   sync.Once
 	cfg           *config.Config
+	addons        addons.Catalog
 	auth          *auth.Manager
 	stats         *stats.Collector
 	mux           http.Handler
@@ -51,6 +53,7 @@ func New(cfg *config.Config, dist embed.FS) (*Server, error) {
 	}
 	s := &Server{
 		cfg: cfg, restart: make(chan struct{}),
+		addons:  addons.Catalog{Dir: filepath.Join(filepath.Dir(statePath), "addons")},
 		auth:    auth.NewManager(cfg.AdminUsername, cfg.AdminPasswordHash, cfg.AdminPasswordEnv, cfg.SessionSecret, time.Duration(cfg.SessionTTLHours)*time.Hour, cfg.SecureCookies),
 		stats:   stats.NewCollector(),
 		xray:    xray,
@@ -152,6 +155,9 @@ func (s *Server) routes(dist embed.FS) {
 	mux.HandleFunc("GET /api/keys", s.auth.Require(s.handleAPIKeys))
 	mux.HandleFunc("POST /api/keys", s.auth.Require(s.handleCreateAPIKey))
 	mux.HandleFunc("DELETE /api/keys/{id}", s.auth.Require(s.handleRevokeAPIKey))
+	mux.HandleFunc("GET /api/addons", s.auth.Require(s.handleAddons))
+	mux.HandleFunc("GET /api/addons/telegram-bot", s.auth.Require(s.handleTelegramAddon))
+	mux.HandleFunc("PUT /api/addons/telegram-bot", s.auth.Require(s.handleTelegramAddon))
 
 	requireAPI := s.auth.RequireAPI(s.xray.ValidAPIKey)
 	mux.HandleFunc("GET /api/stats/system", requireAPI(s.handleStats))
