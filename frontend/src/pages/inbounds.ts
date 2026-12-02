@@ -1,5 +1,6 @@
 import { api } from '../api'
 import { i18n } from '../i18n'
+import { toastError, toastSuccess } from '../toast'
 import type { InboundResponse, XrayConfig, XrayInbound } from '../types'
 import { $, esc } from '../util'
 import type { editJSON } from './ace'
@@ -61,6 +62,9 @@ export function renderInbounds(container: HTMLElement, nodeId?: string): () => v
     function showMessage(text: string, failed = false): void {
       message.textContent = text
       message.className = failed ? 'standalone-error' : 'muted'
+      if (!text) return
+      if (failed) toastError(text)
+      else toastSuccess(text)
     }
 
     function showCore(): void {

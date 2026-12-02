@@ -1,6 +1,7 @@
 import { api } from '../api'
 import { panelName } from '../branding'
 import { i18n } from '../i18n'
+import { toastError, toastSuccess } from '../toast'
 import type { SubscriptionAppearance } from '../types'
 import { $, esc } from '../util'
 import type { editHTML } from './ace'
@@ -12,6 +13,9 @@ const saved = () => i18n.t('standalone.saved')
 function message(node: HTMLElement, value: string, error = false): void {
   node.textContent = value
   node.className = error ? 'standalone-error' : 'muted'
+  if (!value) return
+  if (error) toastError(value)
+  else toastSuccess(value)
 }
 
 export function renderSelfSNI(container: HTMLElement): () => void {

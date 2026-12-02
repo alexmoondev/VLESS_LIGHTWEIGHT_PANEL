@@ -60,9 +60,30 @@
   --accent-deep: #55bf99;
 }
 
+:root[data-palette='violet'] {
+  --accent: #8d76f2;
+  --accent-2: #b0a0ff;
+  --accent-deep: #9c88f5;
+}
+
+:root[data-palette='rose'] {
+  --accent: #ef5382;
+  --accent-2: #ff85a8;
+  --accent-deep: #fb6b94;
+}
+
+:root[data-palette='cyan'] {
+  --accent: #1fa8b8;
+  --accent-2: #5fd3de;
+  --accent-deep: #3cc0cd;
+}
+
 :root[data-color-mode='light'][data-palette='amber'] { --accent: #9c450c; }
 :root[data-color-mode='light'][data-palette='blue'] { --accent: #245db0; }
 :root[data-color-mode='light'][data-palette='green'] { --accent: #17684e; }
+:root[data-color-mode='light'][data-palette='violet'] { --accent: #6a4fd8; }
+:root[data-color-mode='light'][data-palette='rose'] { --accent: #c22a55; }
+:root[data-color-mode='light'][data-palette='cyan'] { --accent: #0e7f8a; }
 
 .api-key-list {
   list-style: none;
@@ -327,27 +348,6 @@ fieldset.standalone-fields,
   overflow-wrap: anywhere;
   white-space: pre-line;
 }
-.xray-json {
-  display: block;
-  width: 100%;
-  height: clamp(20rem, 58vh, 44rem);
-  margin-bottom: 16px;
-  border: 1px solid var(--border);
-  font: 0.9rem/1.5 ui-monospace, Consolas, monospace;
-}
-textarea.xray-json {
-  padding: 12px;
-  background: var(--bg-soft);
-  color: var(--text);
-}
-.standalone-table {
-  overflow-x: auto;
-  padding: 0 !important;
-}
-.client-ip {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
 
 .addon-list {
   padding-inline-start: 1.25rem;
@@ -373,12 +373,33 @@ textarea.xray-json {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.xray-json {
+  display: block;
+  width: 100%;
+  height: clamp(20rem, 58vh, 44rem);
+  margin-bottom: 16px;
+  border: 1px solid var(--border);
+  font: 0.9rem/1.5 ui-monospace, Consolas, monospace;
+}
+textarea.xray-json {
+  padding: 12px;
+  background: var(--bg-soft);
+  color: var(--text);
+}
+.standalone-table {
+  overflow-x: auto;
+  padding: 0 !important;
+}
+.client-ip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
   gap: .4rem;
   margin-block: .25rem;
 }
 
 .dash-ips {
-  margin-bottom: 18px;
+  margin-top: 18px;
 }
 .dash-ips-head, .dash-ips-users {
   display: flex;
@@ -568,12 +589,34 @@ textarea.xray-json {
 .lang-switch {
   margin-top: 18px;
 }
+.btn.lang-btn {
+  gap: 8px;
+  border-radius: 999px;
+  padding: 6px 16px;
+  color: var(--muted);
+  font-weight: 600;
+  letter-spacing: 0.2px;
+}
+.btn.lang-btn:hover {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+.btn.lang-btn svg {
+  color: var(--accent);
+}
 
 /* ---------- Контур приложения (сайдбар) ---------- */
 
 .shell {
   display: flex;
   min-height: 100vh;
+  background-image:
+    linear-gradient(rgb(0 0 0 / var(--shell-dim, 0)), rgb(0 0 0 / var(--shell-dim, 0))),
+    var(--shell-image, none);
+  background-size: auto, cover;
+  background-position: 0 0, center;
+  background-repeat: repeat, no-repeat;
+  background-attachment: scroll, fixed;
 }
 
 .sidebar {
@@ -949,3 +992,52 @@ textarea.xray-json {
 .api-reference pre, .api-table { max-width: 100%; overflow-x: auto; }
 .api-reference pre { padding: 1rem; background: var(--bg); }
 .api-table td, .api-table th { text-align: left; vertical-align: top; white-space: normal; }
+
+/* ---------- Уведомления (тосты) ---------- */
+
+.toast-container {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: min(24rem, calc(100vw - 24px));
+}
+.toast {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  padding: 12px 14px;
+  font-size: 0.9rem;
+  box-shadow: var(--shadow);
+  overflow-wrap: anywhere;
+  animation: toast-in 0.18s ease;
+}
+.toast.success { border-left-color: var(--ok-green); }
+.toast.error { border-left-color: var(--danger); }
+.toast.leaving {
+  opacity: 0;
+  transform: translateX(10px);
+  transition: opacity 0.25s, transform 0.25s;
+}
+@keyframes toast-in {
+  from { opacity: 0; transform: translateY(10px); }
+}
+
+/* ---------- Фон блока shell ---------- */
+
+input[type='range'] {
+  padding: 0;
+  height: 2.2rem;
+  accent-color: var(--accent);
+  border: 0;
+  background: transparent;
+}
+input[type='range']:focus {
+  box-shadow: none;
+}

@@ -1,8 +1,10 @@
 import { api, ApiError } from '../api'
 import { i18n } from '../i18n'
-// import { icons } from '../icons'
+import { icons } from '../icons'
 import { esc, $ } from '../util'
 import { panelName } from '../branding'
+
+const langNames: Record<string, string> = { ru: 'Русский', en: 'English' }
 
 export function renderLogin(root: HTMLElement, onOk: () => void): () => void {
   root.innerHTML = `
@@ -25,7 +27,9 @@ export function renderLogin(root: HTMLElement, onOk: () => void): () => void {
           </button>
         </form>
         <div class="lang-switch">
-          <button class="btn ghost small" style="width: 100%;" id="login-lang">${i18n.lang.toUpperCase()}</button>
+          <button class="btn ghost small lang-btn" id="login-lang" title="${esc(i18n.t('common.language'))}">
+            ${icons.globe(14)}<span>${langNames[i18n.lang] ?? i18n.lang.toUpperCase()}</span>
+          </button>
         </div>
       </div>
     </div>`

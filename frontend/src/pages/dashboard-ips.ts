@@ -45,25 +45,6 @@ export function renderIPDashboard(container: HTMLElement): () => void {
       ${client ? `<p class="muted dash-ips-count">
         ${tr('total')} <strong>${client.ip_count}</strong> · ${tr('online')} <strong>${client.online_count}</strong>
       </p>` : ''}
-      ${data ? `<section class="dash-country">
-        <h3>${tr('filter')}</h3>
-        <div class="dash-country-controls">
-          <select data-country aria-label="${tr('choose')}" ${disabled}>
-            <option value="">${tr('choose')}</option>
-            ${choices.map(code => `<option value="${code}">${esc(countryName(code))}</option>`).join('')}
-          </select>
-          ${['IR', 'UA'].filter(code => !filters.has(code)).map(code =>
-            `<button type="button" class="btn small ghost" data-add="${code}" ${disabled}>+ ${esc(countryName(code))}</button>`).join('')}
-          ${Array.from(filters, code => `<button type="button" class="btn small primary" data-remove="${code}"
-            aria-label="${tr('removeFilter')} · ${esc(countryName(code))}" ${disabled}>${esc(countryName(code))} ×</button>`).join('')}
-        </div>
-        <div class="dash-country-controls">
-          ${Array.from(filters).some(code => !blocked.includes(code)) ? `<button type="button" class="btn small" data-block-countries ${disabled}>${tr('blockCountries')}</button>` : ''}
-          <span class="muted">${tr('blockedCountries')} · ${blocked.length || tr('none')}</span>
-          ${blocked.map(code => `<button type="button" class="btn ghost small" data-unblock="${code}" ${disabled}
-            aria-label="${tr('unblock')} · ${esc(countryName(code))}">${esc(countryName(code))} ×</button>`).join('')}
-        </div>
-      </section>` : ''}
       ${!filters.size && view?.groups.length ? `<section class="dash-ips-groups">
         <h3>${tr('groups')}</h3>
         <p class="muted">${tr('groupsHint')}</p>
@@ -87,6 +68,25 @@ export function renderIPDashboard(container: HTMLElement): () => void {
         }).join('')}</tbody>
       </table></div>` : `<p class="muted">${tr(rows.length && filters.size ? countries ? 'noMatches' : 'needGeo' : view ? 'empty' : data?.clients.length === 0 ? 'noClients' : 'loading')}</p>`}
       ${countries ? '<a class="muted dash-ips-attribution" href="https://db-ip.com" target="_blank" rel="noopener noreferrer">IP Geolocation by DB-IP</a>' : ''}
+      ${data ? `<section class="dash-country">
+        <h3>${tr('filter')}</h3>
+        <div class="dash-country-controls">
+          <select data-country aria-label="${tr('choose')}" ${disabled}>
+            <option value="">${tr('choose')}</option>
+            ${choices.map(code => `<option value="${code}">${esc(countryName(code))}</option>`).join('')}
+          </select>
+          ${['IR', 'UA'].filter(code => !filters.has(code)).map(code =>
+            `<button type="button" class="btn small ghost" data-add="${code}" ${disabled}>+ ${esc(countryName(code))}</button>`).join('')}
+          ${Array.from(filters, code => `<button type="button" class="btn small primary" data-remove="${code}"
+            aria-label="${tr('removeFilter')} · ${esc(countryName(code))}" ${disabled}>${esc(countryName(code))} ×</button>`).join('')}
+        </div>
+        <div class="dash-country-controls">
+          ${Array.from(filters).some(code => !blocked.includes(code)) ? `<button type="button" class="btn small" data-block-countries ${disabled}>${tr('blockCountries')}</button>` : ''}
+          <span class="muted">${tr('blockedCountries')} · ${blocked.length || tr('none')}</span>
+          ${blocked.map(code => `<button type="button" class="btn ghost small" data-unblock="${code}" ${disabled}
+            aria-label="${tr('unblock')} · ${esc(countryName(code))}">${esc(countryName(code))} ×</button>`).join('')}
+        </div>
+      </section>` : ''}
       <p class="${error ? 'error' : 'muted'} dash-ips-message" role="status">${esc(message)}</p>`
   }
 

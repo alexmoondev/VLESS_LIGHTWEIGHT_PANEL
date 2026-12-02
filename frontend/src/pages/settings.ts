@@ -3,6 +3,7 @@ import { icons } from '../icons'
 import { esc, $ } from '../util'
 import { api, ApiError, type APIKey } from '../api'
 import { colorModes, editorThemes, getAppearance, palettes, setAppearancePreference } from '../appearance'
+import { toastError, toastSuccess } from '../toast'
 import type { PanelSettings } from '../types'
 import { setPanelName } from '../branding'
 import { apiReference } from './api-reference'
@@ -46,6 +47,18 @@ export function renderSettings(container: HTMLElement): void {
             </select>
           </label>`).join('')}
       </div>
+      <div class="field" data-shell-bg>
+        <span>${settingsTr('bgImage')}</span>
+        <div class="standalone-actions">
+          <button type="button" class="btn" data-bg-pick>${icons.image(14)} ${settingsTr('bgPick')}</button>
+          <button type="button" class="btn ghost" data-bg-clear hidden>${settingsTr('bgClear')}</button>
+        </div>
+        <input type="file" accept="image/*" data-bg-file hidden>
+        <label class="field" style="margin-top: 12px"><span>${settingsTr('bgDim')} · <output data-bg-dim-value></output></span>
+          <input type="range" min="0" max="90" step="5" data-bg-dim>
+        </label>
+        <small class="muted">${settingsTr('bgHint')}</small>
+      </div>
     </section>
 
     <form class="card settings-section" data-branding>
@@ -53,7 +66,6 @@ export function renderSettings(container: HTMLElement): void {
         <input name="name" maxlength="80" placeholder="EZ-X" disabled>
       </label>
       <button class="btn primary" type="submit" disabled>${tr('save')}</button>
-      <p data-branding-message role="status" hidden></p>
     </form>
 
     <form class="card settings-section" id="panel-network">
@@ -78,10 +90,11 @@ export function renderSettings(container: HTMLElement): void {
         <label class="settings-checkbox"><input name="domain_only" type="checkbox"><span>${tr('domainOnly')}</span></label>
         <label class="settings-checkbox"><input name="rotate_uid" type="checkbox"><span>${tr('rotateUID')}</span></label>
         <p class="muted small">${tr('tlsHint')}</p>
-        <button class="btn primary" type="submit">${tr('save')}</button>
+        <div class="standalone-actions">
+          <button class="btn primary" type="submit">${tr('save')}</button>
+          <button type="button" class="btn" data-restart>${tr('restartPanel')}</button>
+        </div>
       </fieldset>
-      <button type="button" class="btn" data-restart>${tr('restartPanel')}</button>
-      <p data-network-message role="status" hidden></p>
     </form>
 
     <div class="card" style="margin-top: 18px">
@@ -104,7 +117,6 @@ export function renderSettings(container: HTMLElement): void {
           <input type="password" name="confirm_password" autocomplete="new-password" />
         </div>
         <div class="form-error" id="creds-error" hidden></div>
-        <div class="form-success" id="creds-success" hidden></div>
         <button class="btn primary" type="submit" id="creds-submit">
           ${esc(i18n.t('settings.saveCreds'))}
         </button>
@@ -118,16 +130,15 @@ export function renderSettings(container: HTMLElement): void {
             <input name="name" required maxlength="80" autocomplete="off">
           </label>
           <button type="submit" class="btn primary">${settingsTr('createKey')}</button>
+          <div data-new-key hidden>
+            <label class="field"><span>${settingsTr('keyOnce')}</span>
+              <input readonly data-key-token autocomplete="off" spellcheck="false">
+            </label>
+            <button type="button" class="btn" data-copy-key>${settingsTr('copyKey')}</button>
+          </div>
           <ul class="api-key-list" data-key-list></ul>
         </fieldset>
       </form>
-      <div data-new-key hidden>
-        <label class="field"><span>${settingsTr('keyOnce')}</span>
-          <input readonly data-key-token autocomplete="off" spellcheck="false">
-        </label>
-        <button type="button" class="btn" data-copy-key>${settingsTr('copyKey')}</button>
-      </div>
-      <p data-key-status role="status" hidden></p>
     </section>
     <details class="card settings-section api-reference">
       <summary>${esc(i18n.t('settings.apiReference'))}</summary>
@@ -144,24 +155,22 @@ export function renderSettings(container: HTMLElement): void {
     control.value = appearance[field]
     control.addEventListener('change', () => setAppearancePreference(field, control.value))
   }
+  initShellBackground($('[data-shell-bg]', container), appearance)
   initAPIKeys($('[data-api-keys]', container))
 
   // --- Смена учётных данных ---
   const form = $('#creds-form', container) as HTMLFormElement
   const errEl = $('#creds-error', container)
-  const okEl = $('#creds-success', container)
   const submitBtn = $('#creds-submit', container) as HTMLButtonElement
 
   const showErr = (msg: string) => {
     errEl.textContent = msg
     errEl.hidden = false
-    okEl.hidden = true
   }
 
   form.addEventListener('submit', async (e) => {
     e.preventDefault()
     errEl.hidden = true
-    okEl.hidden = true
 
     const data = new FormData(form)
     const current = String(data.get('current_password') ?? '')
@@ -178,8 +187,7 @@ export function renderSettings(container: HTMLElement): void {
     try {
       const res = await api.changeCredentials(current, newUsername || undefined, newPassword || undefined)
       window.dispatchEvent(new CustomEvent('auth:username', { detail: res.username }))
-      okEl.textContent = `${i18n.t('settings.credsSaved')} (${res.username})`
-      okEl.hidden = false
+      toastSuccess(`${i18n.t('settings.credsSaved')} (${res.username})`)
       errEl.hidden = true
       form.reset()
     } catch (err) {
@@ -199,7 +207,6 @@ export function renderSettings(container: HTMLElement): void {
   const branding = $<HTMLFormElement>('[data-branding]', container)
   const nameInput = $<HTMLInputElement>('[name=name]', branding)
   const nameSubmit = $<HTMLButtonElement>('[type=submit]', branding)
-  const nameMessage = $('[data-branding-message]', branding)
   const networkFields = $<HTMLFieldSetElement>('fieldset', network)
   const domain = $<HTMLInputElement>('[name=domain]', network)
   const cert = $<HTMLInputElement>('[name=certificate_path]', network)
@@ -207,12 +214,10 @@ export function renderSettings(container: HTMLElement): void {
   const https = $<HTMLInputElement>('[name=direct_https]', network)
   const rotateUID = $<HTMLInputElement>('[name=rotate_uid]', network)
   const domainOnly = $<HTMLInputElement>('[name=domain_only]', network)
-  const networkMessage = $('[data-network-message]', network)
 
   function showNetworkMessage(message: string, failed = false): void {
-    networkMessage.textContent = message
-    networkMessage.className = failed ? 'standalone-error' : 'muted'
-    networkMessage.hidden = false
+    if (failed) toastError(message)
+    else toastSuccess(message)
   }
 
   function showPanel(s: PanelSettings): void {
@@ -238,13 +243,10 @@ export function renderSettings(container: HTMLElement): void {
       const { name } = await api.saveBranding(nameInput.value)
       setPanelName(name)
       nameInput.value = name
-      nameMessage.textContent = i18n.t('standalone.saved')
-      nameMessage.className = 'muted'
+      toastSuccess(i18n.t('standalone.saved'))
     } catch (error) {
-      nameMessage.textContent = (error as Error).message
-      nameMessage.className = 'standalone-error'
+      toastError((error as Error).message)
     } finally {
-      nameMessage.hidden = false
       nameInput.disabled = nameSubmit.disabled = false
     }
   })
@@ -254,7 +256,6 @@ export function renderSettings(container: HTMLElement): void {
     if (networkFields.disabled) return
     if (rotateUID.checked !== rotateUID.defaultChecked && !window.confirm(i18n.t('standalone.confirmRotateUID'))) return
     networkFields.disabled = true
-    networkMessage.hidden = true
     try {
       const settings = await api.saveSettings({
         domain: domain.value,
@@ -290,6 +291,70 @@ export function renderSettings(container: HTMLElement): void {
   }).catch((error: Error) => showNetworkMessage(error.message, true))
 }
 
+function initShellBackground(section: HTMLElement, appearance: ReturnType<typeof getAppearance>): void {
+  const pick = $<HTMLButtonElement>('[data-bg-pick]', section)
+  const clear = $<HTMLButtonElement>('[data-bg-clear]', section)
+  const file = $<HTMLInputElement>('[data-bg-file]', section)
+  const dim = $<HTMLInputElement>('[data-bg-dim]', section)
+  const dimValue = $('[data-bg-dim-value]', section)
+
+  const showDim = () => { dimValue.textContent = `${dim.value}%` }
+  dim.value = String(Math.round(appearance.bgDim * 100))
+  showDim()
+  clear.hidden = !appearance.bgImage
+
+  pick.addEventListener('click', () => file.click())
+
+  file.addEventListener('change', async () => {
+    const image = file.files?.[0]
+    file.value = ''
+    if (!image) return
+    try {
+      setAppearancePreference('bgImage', await readImage(image))
+      clear.hidden = false
+      toastSuccess(i18n.t('standalone.saved'))
+    } catch {
+      toastError(i18n.t('settings.bgError'))
+    }
+  })
+
+  clear.addEventListener('click', () => {
+    setAppearancePreference('bgImage', '')
+    clear.hidden = true
+    toastSuccess(i18n.t('standalone.saved'))
+  })
+
+  dim.addEventListener('input', () => {
+    setAppearancePreference('bgDim', Number(dim.value) / 100)
+    showDim()
+  })
+}
+
+// Уменьшаем картинку до разумных размеров и кодируем в dataURL,
+// чтобы она помещалась в localStorage.
+function readImage(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file)
+    const img = new Image()
+    img.onload = () => {
+      URL.revokeObjectURL(url)
+      const scale = Math.min(1, 1920 / Math.max(img.width, img.height))
+      const canvas = document.createElement('canvas')
+      canvas.width = Math.round(img.width * scale)
+      canvas.height = Math.round(img.height * scale)
+      const context = canvas.getContext('2d')
+      if (!context) return reject(new Error('canvas 2d context is unavailable'))
+      context.drawImage(img, 0, 0, canvas.width, canvas.height)
+      resolve(canvas.toDataURL('image/jpeg', 0.82))
+    }
+    img.onerror = () => {
+      URL.revokeObjectURL(url)
+      reject(new Error('image decode failed'))
+    }
+    img.src = url
+  })
+}
+
 function initAPIKeys(section: HTMLElement): void {
   const form = $<HTMLFormElement>('[data-key-form]', section)
   const fields = $<HTMLFieldSetElement>('fieldset', form)
@@ -297,14 +362,13 @@ function initAPIKeys(section: HTMLElement): void {
   const keyList = $('[data-key-list]', section)
   const newKey = $('[data-new-key]', section)
   const token = $<HTMLInputElement>('[data-key-token]', section)
-  const status = $('[data-key-status]', section)
   let keys: APIKey[] = []
   const date = new Intl.DateTimeFormat(i18n.lang, { dateStyle: 'medium' })
 
   function showMessage(value: string, failed = false): void {
-    status.textContent = value
-    status.className = failed ? 'standalone-error' : 'muted'
-    status.hidden = !value
+    if (!value) return
+    if (failed) toastError(value)
+    else toastSuccess(value)
   }
 
   function render(): void {

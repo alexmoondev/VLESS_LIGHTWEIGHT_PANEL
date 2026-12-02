@@ -1,5 +1,6 @@
 import { api, ApiError } from '../api'
 import { i18n } from '../i18n'
+import { toastError, toastSuccess } from '../toast'
 import type { Client, ClientInput, ClientSnapshot, InboundChoice } from '../types'
 import { $, esc, fmtBytes } from '../util'
 
@@ -241,10 +242,12 @@ export function renderClients(container: HTMLElement): () => void {
       if (disposed) return
       dialog.close()
       showMessage(i18n.t('standalone.' + result))
+      toastSuccess(i18n.t('standalone.' + result))
     } catch (error) {
       const message = error instanceof ApiError && error.status === 409
         ? i18n.t('standalone.clientNameTaken') : (error as Error).message
       showMessage(message, true, status)
+      toastError(message)
     } finally {
       busy = false
       buttons.forEach((button) => { button.disabled = false })
@@ -263,6 +266,7 @@ export function renderClients(container: HTMLElement): () => void {
     try {
       await navigator.clipboard.writeText(link)
       showMessage(i18n.t('standalone.copied'))
+      toastSuccess(i18n.t('standalone.copied'))
     } catch {
       dialog.innerHTML = `<form method="dialog">
         <label class="field"><span>${tr('copyManual')}</span><input readonly value="${esc(link)}"></label>

@@ -25,8 +25,6 @@ export function renderDashboard(container: HTMLElement): () => void {
       <span class="pill live" id="dash-host">…</span>
     </header>
 
-    <section class="card dash-ips" id="dash-ips"></section>
-
     <div class="stat-grid">
       <section class="card stat-card" id="card-cpu">
         <div class="stat-head">
@@ -73,7 +71,9 @@ export function renderDashboard(container: HTMLElement): () => void {
         <canvas class="stat-chart tall" id="net-chart"></canvas>
         <div class="stat-sub muted" id="net-sub"></div>
       </section>
-    </div>`
+    </div>
+
+    <section class="card dash-ips" id="dash-ips"></section>`
 
   const cpuChart = $('#cpu-chart', container) as HTMLCanvasElement
   const memChart = $('#mem-chart', container) as HTMLCanvasElement

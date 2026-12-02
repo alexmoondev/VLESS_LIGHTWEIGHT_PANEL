@@ -1,5 +1,6 @@
 import { api } from '../api'
 import { i18n } from '../i18n'
+import { toastError, toastSuccess } from '../toast'
 import type { ExternalInbound } from '../types'
 import { $, esc } from '../util'
 
@@ -30,6 +31,9 @@ export function renderExternalInbounds(container: HTMLElement): void {
   function showMessage(value: string, failed = false): void {
     status.textContent = value
     status.className = failed ? 'standalone-error' : 'muted'
+    if (!value) return
+    if (failed) toastError(value)
+    else toastSuccess(value)
   }
 
   function add(entry: ExternalInbound): HTMLElement {
