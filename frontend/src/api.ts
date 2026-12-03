@@ -161,9 +161,6 @@ export const api = {
   setNodePort: (id: string, port: number) => request<{ nodes: NodeInfo[] }>('/api/nodes/' + encodeURIComponent(id) + '/port', {
     method: 'PUT', body: JSON.stringify({ port }),
   }),
-  setNodeXHTTPPort: (id: string, tag: string, port: number) => request<{ nodes: NodeInfo[] }>('/api/nodes/' + encodeURIComponent(id) + '/xhttp-port', {
-    method: 'PUT', body: JSON.stringify({ tag, port }),
-  }),
   addNode: (name: string, origin: string, token: string) => request<{ nodes: NodeInfo[] }>('/api/nodes', {
     method: 'POST', body: JSON.stringify({ name, origin, token }),
   }),

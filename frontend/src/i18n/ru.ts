@@ -240,10 +240,6 @@ export const ru = {
   },
   nodes: {
     apiPort: 'Порт HTTPS API',
-    xhttpPort: 'Порт XHTTP',
-    xhttpInbound: 'Входящее подключение XHTTP',
-    xhttpPortHint: 'Откройте новый TCP-порт для клиентов и обновите их подписки после сохранения.',
-    noXHTTP: 'На ноде нет входящих подключений VLESS с XHTTP.',
     portHint: 'Разрешите новый TCP-порт в firewall ноды для IP панели. Старый порт будет закрыт после проверки нового.',
     title: 'Ноды',
     local: 'Локальная нода',

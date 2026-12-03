@@ -242,10 +242,6 @@ export const en: Dict = {
   },
   nodes: {
     apiPort: 'HTTPS API port',
-    xhttpPort: 'XHTTP port',
-    xhttpInbound: 'XHTTP inbound',
-    xhttpPortHint: 'Open the new TCP port for clients and refresh their subscriptions after saving.',
-    noXHTTP: 'This node has no VLESS inbounds using XHTTP.',
     portHint: 'Allow the new TCP port in the node firewall from the panel IP. The old port closes after the new one is verified.',
     title: 'Nodes',
     local: 'Local node',

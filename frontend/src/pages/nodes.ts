@@ -1,7 +1,7 @@
 import { api } from '../api'
 import { i18n } from '../i18n'
 import { icons } from '../icons'
-import type { NodeInfo, XrayInbound } from '../types'
+import type { NodeInfo } from '../types'
 import { $, esc } from '../util'
 
 const tr = (key: string) => esc(i18n.t('nodes.' + key))
@@ -31,14 +31,11 @@ export function renderNodes(container: HTMLElement): () => void {
     </dialog>
     <dialog class="card standalone-dialog" data-port-dialog>
       <form>
-        <h2 data-port-title></h2>
-        <label class="field" data-xhttp-field hidden><span>${tr('xhttpInbound')}</span>
-          <select name="inbound" required disabled></select>
-        </label>
-        <label class="field"><span data-port-label></span>
+        <h2>${tr('apiPort')}</h2>
+        <label class="field"><span>${tr('apiPort')}</span>
           <input name="port" type="number" min="1" max="65535" step="1" required>
         </label>
-        <p class="muted small" data-port-hint></p>
+        <p class="muted small">${tr('portHint')}</p>
         <div class="standalone-actions">
           <button class="btn primary" type="submit">${esc(i18n.t('standalone.save'))}</button>
           <button class="btn ghost" type="button" data-port-close>${esc(i18n.t('standalone.cancel'))}</button>
@@ -54,9 +51,6 @@ export function renderNodes(container: HTMLElement): () => void {
   const portInput = $<HTMLInputElement>('[name=port]', portForm)
   const portStatus = $('[data-port-status]', portForm)
   const portSubmit = $<HTMLButtonElement>('[type=submit]', portForm)
-  const inboundSelect = $<HTMLSelectElement>('[name=inbound]', portForm)
-  let xhttpInbounds: XrayInbound[] = []
-  let changeXHTTP = false
   const form = $<HTMLFormElement>('form', dialog)
   const pageStatus = $('[data-status]', container)
   const formStatus = $('[data-form-status]', dialog)
@@ -126,9 +120,6 @@ export function renderNodes(container: HTMLElement): () => void {
   }
   $('[data-port-close]', portDialog).onclick = () => { if (!busy) portDialog.close() }
   portDialog.oncancel = (event) => { if (busy) event.preventDefault() }
-  inboundSelect.onchange = () => {
-    portInput.value = String(xhttpInbounds.find(({ tag }) => tag === inboundSelect.value)?.port ?? '')
-  }
   portForm.onsubmit = async (event) => {
     event.preventDefault()
     if (busy) return
@@ -137,9 +128,7 @@ export function renderNodes(container: HTMLElement): () => void {
     portSubmit.disabled = true
     showError(portStatus)
     try {
-      const { nodes } = await (changeXHTTP
-        ? api.setNodeXHTTPPort(nodeToChange, inboundSelect.value, portInput.valueAsNumber)
-        : api.setNodePort(nodeToChange, portInput.valueAsNumber))
+      const { nodes } = await api.setNodePort(nodeToChange, portInput.valueAsNumber)
       if (!disposed) {
         portDialog.close()
         showNodes(nodes)
@@ -155,37 +144,9 @@ export function renderNodes(container: HTMLElement): () => void {
     const port = target.closest<HTMLButtonElement>('button[data-port-node]')
     if (port && !busy) {
       nodeToChange = port.dataset.portNode!
-      changeXHTTP = port.dataset.kind === 'xhttp'
-      const title = i18n.t(changeXHTTP ? 'nodes.xhttpPort' : 'nodes.apiPort')
-      $('[data-port-title]', portForm).textContent = title
-      $('[data-port-label]', portForm).textContent = title
-      $('[data-port-hint]', portForm).textContent = i18n.t(changeXHTTP ? 'nodes.xhttpPortHint' : 'nodes.portHint')
-      $('[data-xhttp-field]', portForm).hidden = !changeXHTTP
-      inboundSelect.disabled = !changeXHTTP
-      portSubmit.disabled = portInput.disabled = changeXHTTP
-      portInput.value = changeXHTTP ? '' : new URL(port.dataset.origin!).port || '443'
+      portInput.value = new URL(port.dataset.origin!).port || '443'
       showError(portStatus)
       portDialog.showModal()
-      if (changeXHTTP) {
-        busy = true
-        inboundSelect.replaceChildren()
-        try {
-          const { config } = await api.inbounds(nodeToChange)
-          if (disposed) return
-          xhttpInbounds = config.inbounds.filter(({ protocol, streamSettings }) => protocol === 'vless' && streamSettings?.network === 'xhttp')
-          if (!xhttpInbounds.length) {
-            showError(portStatus, new Error(i18n.t('nodes.noXHTTP')))
-            return
-          }
-          inboundSelect.replaceChildren(...xhttpInbounds.map(({ tag }) => new Option(tag, tag)))
-          portInput.value = String(xhttpInbounds[0].port)
-          portSubmit.disabled = portInput.disabled = false
-        } catch (error) {
-          if (!disposed) showError(portStatus, error as Error)
-        } finally {
-          busy = false
-        }
-      }
       return
     }
     const button = target.closest<HTMLButtonElement>('button[data-remove]')
@@ -235,7 +196,6 @@ function renderNode(node: NodeInfo): string {
       ${node.type === 'remote' ? `<div class="standalone-actions">
         <a class="btn" href="#/inbounds?node=${encodeURIComponent(node.id)}">${esc(i18n.t('inbounds.title'))}</a>
         <button class="btn" type="button" data-port-node="${esc(node.id)}" data-origin="${esc(node.host)}">${tr('apiPort')}</button>
-        <button class="btn" type="button" data-port-node="${esc(node.id)}" data-kind="xhttp">${tr('xhttpPort')}</button>
         <button class="btn ghost" type="button" data-remove="${esc(node.id)}">${tr('remove')}</button>
       </div>` : ''}
     </div>`

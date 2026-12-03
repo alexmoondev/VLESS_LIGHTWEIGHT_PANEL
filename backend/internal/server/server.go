@@ -174,7 +174,6 @@ func (s *Server) routes(dist embed.FS) {
 	mux.HandleFunc("POST /api/nodes", requireAPI(s.handleAddNode))
 	mux.HandleFunc("DELETE /api/nodes/{id}", requireAPI(s.handleRemoveNode))
 	mux.HandleFunc("PUT /api/nodes/{id}/port", s.auth.Require(s.handleNodePort))
-	mux.HandleFunc("PUT /api/nodes/{id}/xhttp-port", s.auth.Require(s.handleNodeXHTTPPort))
 	mux.HandleFunc("GET /api/nodes/{id}/inbounds", requireAPI(s.handleNodeConfiguration))
 	mux.HandleFunc("PUT /api/nodes/{id}/inbounds", requireAPI(s.handleNodeConfiguration))
 	mux.HandleFunc("GET /api/inbounds", requireAPI(s.handleInbounds))
