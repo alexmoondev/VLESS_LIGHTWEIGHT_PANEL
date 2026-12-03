@@ -1,11 +1,11 @@
 # EZ-X Panel (Easy XRay)
 
 Легковесная панель от дурачка с кодексом для дурачков, предназначалась для работы в режиме self-steal но со временем перерасла в панель с возможностью привязать и другие ноды.
-Создавался как аналог [marzban](https://github.com/Gozargah/Marzban) и [3x-ui](https://github.com/MHSanaei/3x-ui) на основе ядра [Xray-core](https://github.com/XTLS/Xray-core)
+Создавался как аналог [marzban](https://github.com/Gozargah/Marzban) и [3x-ui](https://github.com/MHSanaei/3x-ui) на основе ядра [Xray-core](https://github.com/XTLS/Xray-core).
 
 > Заранее - я не несу отвественности если проект будет использован в целях нарушения законодательства. Всё чисто в ознакомительных целях 
 
-![Panel Interface preview](https://i.ibb.co/C5x6c715/Xx-M7-VUi1vb.png)
+![Panel Interface preview](https://i.postimg.cc/SxYdJST2/izobrazenie.png)
 
 ## Возможности
 
