@@ -1,0 +1,8 @@
+[Unit]
+Description=Watch EZ-X Telegram bot settings
+
+[Path]
+PathChanged=/var/lib/ez-x/addons/telegram-bot.json
+
+[Install]
+WantedBy=multi-user.target

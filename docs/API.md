@@ -17,9 +17,22 @@ curl -H "Authorization: Bearer $EZ_X_API_KEY" "$EZ_X_URL/api/clients"
 | `POST /api/auth/credentials` | Меняет логин или пароль. Передайте `current_password` и одно или оба поля `new_username`, `new_password`. |
 | `POST /api/auth/logout` | Очищает cookie в HTTP-клиенте. Возвращает `{"ok":true}`. |
 | `GET /api/keys` | Сессия администратора. Возвращает `{"keys":[...]}` с именами, ID и датами создания. |
-| `POST /api/keys` | Сессия администратора. Принимает `{"name":"..."}`. Возвращает созданный ключ с полем `token` и кодом `201`. |
+| `POST /api/keys` | Сессия администратора. Принимает `{"name":"...","scope":"telegram_trial"}`. Пустой или отсутствующий `scope` выдаёт ключ управления панелью. Возвращает созданный ключ с полем `token` и кодом `201`. |
 | `DELETE /api/keys/{id}` | Сессия администратора. Отзывает ключ и возвращает обновлённый список. |
 | `GET /api/health` | Публичная проверка доступности панели, возвращает `{"status":"ok"}`. |
+
+`POST /api/addons/telegram-bot/trial` принимает `{"telegram_user_id":123456789}` и Bearer-ключ с правами `telegram_trial`. Возвращает `subscription` и `expires_at` для нового или ещё активного триала. При использованном триале возвращает `410`. Срок и входящее подключение берутся из настроек аддона.
+
+Бот использует тот же Bearer-ключ `telegram_trial` для запросов `POST /api/addons/telegram-bot/stars/{action}`. Эти маршруты предназначены для доверенной службы бота. Бот проверяет источник события через Telegram Bot API.
+
+| Действие | Запрос и результат |
+|---|---|
+| `invoice` | `telegram_user_id` и `plan_id`. Возвращает `order` для `invoice_payload` и сохранённый тариф `plan`. |
+| `checkout` | `telegram_user_id`, `invoice_payload`, `checkout_id`, `total_amount` и `currency: "XTR"`. Проверяет счёт и возвращает `204` при подтверждении. |
+| `payment` | `telegram_user_id`, `invoice_payload`, `total_amount`, `currency: "XTR"` и `telegram_payment_charge_id` из `successful_payment`. Возвращает `subscription` и `expires_at`, либо `202`, если платёж записан и подписка ещё готовится. |
+| `purchases` | `telegram_user_id`. Возвращает `subscriptions` и флаг `pending`. |
+
+Тот же ключ аддона используется для `POST /api/addons/telegram-bot/gateways/{action}`. Действие `methods` принимает `telegram_user_id` и `plan_id`. Действие `invoice` дополнительно принимает `provider` и возвращает `order` и HTTPS-ссылку на форму. Действие `check` принимает `telegram_user_id` и `order`, возвращает подписку после подтверждения шлюзом, `204` до оплаты или `202` после записи ещё не выданного платежа.
 
 При входе с логином и паролем используйте HTTP-клиент с хранилищем cookie, например `httpx.Client` или `requests.Session`. При истечении сессии войдите снова. Храните соответствие между Telegram ID и ID клиента на стороне бота.
 

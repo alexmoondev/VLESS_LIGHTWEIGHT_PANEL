@@ -150,6 +150,9 @@ domain=$(sed -n 's/^PLP_NODE_DOMAIN=//p' "$config_dir/node.env")
 api_listen=$(sed -n 's/^PLP_NODE_LISTEN=//p' "$config_dir/node.env")
 api_port=${api_listen##*:}
 api_port=${api_port:-8443}
+if [[ -f /var/lib/ez-x-node/api-port ]]; then
+    api_port=$(</var/lib/ez-x-node/api-port)
+fi
 sed -n 's/^PLP_NODE_TOKEN=/Authorization: Bearer /p' "$config_dir/node.env" >"$work/header"
 for ((attempt=0; attempt<15; attempt++)); do
     if curl --noproxy '*' --silent --fail --max-time 2 --resolve "$domain:$api_port:127.0.0.1" \

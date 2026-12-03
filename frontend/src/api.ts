@@ -4,26 +4,80 @@ export interface APIKey {
   id: string
   name: string
   created_at: string
+  scope?: 'telegram_trial'
 }
 
 export interface Addon {
   id: string
   name: string
   version: string
+  ui?: string
 }
 
 export interface TelegramCommand {
   name: string
   description: string
   reply: string
+  script?: string
+  photo?: string
+}
+
+export interface TelegramBuiltin {
+  label?: string
+  description?: string
+  reply?: string
+  photo?: string
 }
 
 export interface TelegramSettings {
+  builtins?: Record<string, TelegramBuiltin>
   welcome: string
   commands: TelegramCommand[]
+  shop?: TelegramShop
 }
 
-type TelegramAddon = Addon & { settings: TelegramSettings }
+export interface TelegramPlan {
+  id: string
+  name: string
+  stars: number
+  rub_minor?: number
+  days: number
+  traffic_gib: number
+  ip_limit: number
+  hwid_limit: number
+}
+
+export interface TelegramAccess {
+  expires_at: string | null
+  traffic_limit: number
+  ip_limit: number
+  hwid_limit: number
+  reset_days: number
+  inbounds: string[]
+}
+
+export interface TelegramGateway {
+  enabled: boolean
+  merchant?: string
+  key_id?: string
+  secret?: string
+  has_secret?: boolean
+}
+
+export interface TelegramShop {
+  access?: TelegramAccess
+  payments?: { stars: boolean, gateways: Record<string, TelegramGateway> }
+  plans?: TelegramPlan[]
+  trial_inbound: string
+  trial_hours: number
+  subscription_origin: string
+  support_url: string
+  privacy_url: string
+  terms_url: string
+  offer_url: string
+}
+
+export type TelegramAddon = Addon & { settings: TelegramSettings, setup_required?: boolean, bot_username?: string }
 
 const inboundPath = (nodeId?: string) => nodeId ? '/api/nodes/' + encodeURIComponent(nodeId) + '/inbounds' : '/api/inbounds'
 
@@ -72,12 +126,18 @@ export const api = {
   me: () => request<{ username: string }>('/api/auth/me'),
   addons: () => request<{ addons: Addon[] }>('/api/addons'),
   telegramAddon: () => request<TelegramAddon>('/api/addons/telegram-bot'),
+  setupTelegramAddon: (token: string) => request<TelegramAddon>('/api/addons/telegram-bot/setup', {
+    method: 'POST', body: JSON.stringify({ token }),
+  }),
   saveTelegramAddon: (settings: TelegramSettings) => request<TelegramAddon>('/api/addons/telegram-bot', {
     method: 'PUT', body: JSON.stringify(settings),
   }),
+  previewTelegramScript: (script: string, text: string) => request<{ reply: string }>('/api/addons/telegram-bot/preview', {
+    method: 'POST', body: JSON.stringify({ script, text }),
+  }),
   listAPIKeys: () => request<{ keys: APIKey[] }>('/api/keys'),
-  createAPIKey: (name: string) => request<APIKey & { token: string }>('/api/keys', {
-    method: 'POST', body: JSON.stringify({ name }),
+  createAPIKey: (name: string, scope: string) => request<APIKey & { token: string }>('/api/keys', {
+    method: 'POST', body: JSON.stringify({ name, scope }),
   }),
   revokeAPIKey: (id: string) => request<{ keys: APIKey[] }>('/api/keys/' + encodeURIComponent(id), { method: 'DELETE' }),
   branding: () => request<{ name: string }>('/api/branding'),
@@ -98,6 +158,12 @@ export const api = {
   stats: () => request<import('./types').StatsSnapshot>('/api/stats/system'),
 
   nodes: () => request<{ nodes: NodeInfo[] }>('/api/nodes'),
+  setNodePort: (id: string, port: number) => request<{ nodes: NodeInfo[] }>('/api/nodes/' + encodeURIComponent(id) + '/port', {
+    method: 'PUT', body: JSON.stringify({ port }),
+  }),
+  setNodeXHTTPPort: (id: string, tag: string, port: number) => request<{ nodes: NodeInfo[] }>('/api/nodes/' + encodeURIComponent(id) + '/xhttp-port', {
+    method: 'PUT', body: JSON.stringify({ tag, port }),
+  }),
   addNode: (name: string, origin: string, token: string) => request<{ nodes: NodeInfo[] }>('/api/nodes', {
     method: 'POST', body: JSON.stringify({ name, origin, token }),
   }),
@@ -143,6 +209,9 @@ export const api = {
   ),
 
   settings: () => request<PanelSettings>('/api/settings'),
+  setPanelPort: (port: number) => request<{ port: number; restart?: boolean }>('/api/settings/port', {
+    method: 'PUT', body: JSON.stringify({ port }),
+  }),
   selfSNI: () => request<{ html: string; custom: boolean }>('/api/settings/self-sni'),
   saveSelfSNI: (html: string) => request<{ html: string; custom: boolean }>('/api/settings/self-sni', {
     method: 'PUT', body: JSON.stringify({ html }),

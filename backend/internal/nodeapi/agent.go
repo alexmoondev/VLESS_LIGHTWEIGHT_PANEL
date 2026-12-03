@@ -32,6 +32,10 @@ type SyncResult struct {
 }
 
 func Handler(manager *standalone.Manager, token string) http.Handler {
+	return HandlerWithPorts(manager, token, nil)
+}
+
+func HandlerWithPorts(manager *standalone.Manager, token string, ports *Ports) http.Handler {
 	inventory := func(w http.ResponseWriter) {
 		cfg := manager.Configuration()
 		var list struct {
@@ -43,6 +47,30 @@ func Handler(manager *standalone.Manager, token string) http.Handler {
 		})
 	}
 	mux := http.NewServeMux()
+	if ports != nil {
+		changePort := func(w http.ResponseWriter, r *http.Request) {
+			var input struct {
+				Port int `json:"port"`
+			}
+			if err := decode(w, r, &input, 256); err != nil || input.Port < 1 || input.Port > 65535 {
+				failure(w, http.StatusBadRequest, errors.New("invalid TCP port"))
+				return
+			}
+			var err error
+			if r.Method == http.MethodPut {
+				err = ports.Stage(input.Port)
+			} else {
+				err = ports.Confirm(input.Port)
+			}
+			if err != nil {
+				failure(w, http.StatusConflict, err)
+				return
+			}
+			respond(w, http.StatusOK, map[string]int{"port": input.Port})
+		}
+		mux.HandleFunc("PUT "+PortPath, changePort)
+		mux.HandleFunc("POST "+PortPath, changePort)
+	}
 	mux.HandleFunc("GET "+ConfigPath, func(w http.ResponseWriter, r *http.Request) {
 		inventory(w)
 	})

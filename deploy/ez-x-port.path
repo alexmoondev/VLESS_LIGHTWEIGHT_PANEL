@@ -1,0 +1,8 @@
+[Unit]
+Description=Watch for EZ-X public HTTPS port changes
+
+[Path]
+PathExists=/var/lib/ez-x/port-request
+
+[Install]
+WantedBy=multi-user.target

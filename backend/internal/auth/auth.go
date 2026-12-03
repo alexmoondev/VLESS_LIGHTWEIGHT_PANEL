@@ -183,19 +183,28 @@ func (m *Manager) Require(next http.HandlerFunc) http.HandlerFunc {
 func (m *Manager) RequireAPI(validKey func(string) bool) func(http.HandlerFunc) http.HandlerFunc {
 	return func(next http.HandlerFunc) http.HandlerFunc {
 		session := m.Require(next)
+		bearer := m.RequireBearer(validKey, next)
 		return func(w http.ResponseWriter, r *http.Request) {
-			headers := r.Header.Values("Authorization")
-			if len(headers) == 0 {
+			if len(r.Header.Values("Authorization")) == 0 {
 				session(w, r)
 				return
 			}
+			bearer(w, r)
+		}
+	}
+}
+
+func (m *Manager) RequireBearer(validKey func(string) bool, next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		headers := r.Header.Values("Authorization")
+		if len(headers) == 1 {
 			scheme, token, ok := strings.Cut(headers[0], " ")
-			if len(headers) != 1 || !ok || !strings.EqualFold(scheme, "Bearer") || !validKey(strings.TrimSpace(token)) {
-				unauthorized(w)
+			if ok && strings.EqualFold(scheme, "Bearer") && validKey(strings.TrimSpace(token)) {
+				next(w, r.WithContext(context.WithValue(r.Context(), userKey, m.Username())))
 				return
 			}
-			next(w, r.WithContext(context.WithValue(r.Context(), userKey, m.Username())))
 		}
+		unauthorized(w)
 	}
 }
 

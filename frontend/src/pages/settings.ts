@@ -51,6 +51,10 @@ export function renderSettings(container: HTMLElement): void {
         <span>${settingsTr('bgImage')}</span>
         <div class="standalone-actions">
           <button type="button" class="btn" data-bg-pick>${icons.image(14)} ${settingsTr('bgPick')}</button>
+          <label class="btn bg-color-picker">
+            ${settingsTr('bgColor')}
+            <input type="color" data-bg-color aria-label="${settingsTr('bgColor')}">
+          </label>
           <button type="button" class="btn ghost" data-bg-clear hidden>${settingsTr('bgClear')}</button>
         </div>
         <input type="file" accept="image/*" data-bg-file hidden>
@@ -66,6 +70,14 @@ export function renderSettings(container: HTMLElement): void {
         <input name="name" maxlength="80" placeholder="EZ-X" disabled>
       </label>
       <button class="btn primary" type="submit" disabled>${tr('save')}</button>
+    </form>
+
+    <form class="card settings-section" data-panel-port>
+      <label class="field"><span>${settingsTr('panelPort')}</span>
+        <input name="port" type="number" min="1024" max="65535" step="1" required disabled>
+      </label>
+      <p class="muted small">${settingsTr('panelPortHint')}</p>
+      <button type="submit" class="btn primary" disabled>${settingsTr('changePort')}</button>
     </form>
 
     <form class="card settings-section" id="panel-network">
@@ -128,6 +140,12 @@ export function renderSettings(container: HTMLElement): void {
         <fieldset disabled>
           <label class="field"><span>${settingsTr('keyName')}</span>
             <input name="name" required maxlength="80" autocomplete="off">
+          </label>
+          <label class="field"><span>${settingsTr('keyScope')}</span>
+            <select name="scope">
+              <option value="">${settingsTr('keyScopeAdmin')}</option>
+              <option value="telegram_trial">${settingsTr('keyScopeTrial')}</option>
+            </select>
           </label>
           <button type="submit" class="btn primary">${settingsTr('createKey')}</button>
           <div data-new-key hidden>
@@ -204,6 +222,9 @@ export function renderSettings(container: HTMLElement): void {
   })
 
   const network = $<HTMLFormElement>('#panel-network', container)
+  const portForm = $<HTMLFormElement>('[data-panel-port]', container)
+  const portInput = $<HTMLInputElement>('[name=port]', portForm)
+  const portButton = $<HTMLButtonElement>('[type=submit]', portForm)
   const branding = $<HTMLFormElement>('[data-branding]', container)
   const nameInput = $<HTMLInputElement>('[name=name]', branding)
   const nameSubmit = $<HTMLButtonElement>('[type=submit]', branding)
@@ -221,6 +242,8 @@ export function renderSettings(container: HTMLElement): void {
   }
 
   function showPanel(s: PanelSettings): void {
+    portInput.value = String(s.panel.public_port ?? s.panel.listen.split(':').at(-1) ?? '')
+    portInput.disabled = portButton.disabled = false
     domain.value = s.panel.domain
     cert.value = s.panel.certificate_path
     key.value = s.panel.private_key_path
@@ -234,6 +257,35 @@ export function renderSettings(container: HTMLElement): void {
         <dt>${esc(i18n.t('settings.xray'))}</dt>
         <dd>${icons.nodes(14)} ${s.xray.installed ? esc(s.xray.version) : ''} <span class="pill ${s.xray.state === 'online' ? 'ok' : 'err'}">${esc(i18n.t('standalone.' + s.xray.state))}</span></dd>
       </div>`
+  }
+
+  portForm.onsubmit = async (event) => {
+    event.preventDefault()
+    if (portButton.disabled || !window.confirm(i18n.t('settings.panelPortConfirm'))) return
+    const port = portInput.valueAsNumber
+    portInput.disabled = portButton.disabled = true
+    try {
+      const { port: applied, restart } = await api.setPanelPort(port)
+      const next = new URL(location.href)
+      next.port = String(applied)
+      if (next.href !== location.href) {
+        if (restart) {
+          for (let attempt = 0; attempt < 8; attempt++) {
+            try {
+              await fetch(new URL('/api/health', next), { mode: 'no-cors', signal: AbortSignal.timeout(1000) })
+              break
+            } catch {
+              await new Promise((resolve) => setTimeout(resolve, 350))
+            }
+          }
+        }
+        location.assign(next)
+      } else toastSuccess(i18n.t('standalone.saved'))
+    } catch (error) {
+      toastError((error as Error).message)
+    } finally {
+      portInput.disabled = portButton.disabled = false
+    }
   }
 
   branding.addEventListener('submit', async (event) => {
@@ -296,10 +348,12 @@ function initShellBackground(section: HTMLElement, appearance: ReturnType<typeof
   const clear = $<HTMLButtonElement>('[data-bg-clear]', section)
   const file = $<HTMLInputElement>('[data-bg-file]', section)
   const dim = $<HTMLInputElement>('[data-bg-dim]', section)
+  const color = $<HTMLInputElement>('[data-bg-color]', section)
   const dimValue = $('[data-bg-dim-value]', section)
 
   const showDim = () => { dimValue.textContent = `${dim.value}%` }
   dim.value = String(Math.round(appearance.bgDim * 100))
+  color.value = appearance.bgColor
   showDim()
   clear.hidden = !appearance.bgImage
 
@@ -328,6 +382,7 @@ function initShellBackground(section: HTMLElement, appearance: ReturnType<typeof
     setAppearancePreference('bgDim', Number(dim.value) / 100)
     showDim()
   })
+  color.addEventListener('input', () => setAppearancePreference('bgColor', color.value))
 }
 
 // Уменьшаем картинку до разумных размеров и кодируем в dataURL,
@@ -359,6 +414,7 @@ function initAPIKeys(section: HTMLElement): void {
   const form = $<HTMLFormElement>('[data-key-form]', section)
   const fields = $<HTMLFieldSetElement>('fieldset', form)
   const input = $<HTMLInputElement>('[name=name]', form)
+  const scope = $<HTMLSelectElement>('[name=scope]', form)
   const keyList = $('[data-key-list]', section)
   const newKey = $('[data-new-key]', section)
   const token = $<HTMLInputElement>('[data-key-token]', section)
@@ -373,7 +429,8 @@ function initAPIKeys(section: HTMLElement): void {
 
   function render(): void {
     keyList.innerHTML = keys.map((key) => `
-      <li><div><strong>${esc(key.name)}</strong> <time class="muted" datetime="${esc(key.created_at)}">${esc(date.format(new Date(key.created_at)))}</time></div>
+      <li><div><strong>${esc(key.name)}</strong> <span class="muted">${settingsTr(key.scope === 'telegram_trial' ? 'keyScopeTrial' : 'keyScopeAdmin')}</span>
+        <time class="muted" datetime="${esc(key.created_at)}">${esc(date.format(new Date(key.created_at)))}</time></div>
         <button type="button" class="btn ghost" data-revoke="${esc(key.id)}">${settingsTr('revokeKey')}</button>
       </li>`).join('')
   }
@@ -395,7 +452,7 @@ function initAPIKeys(section: HTMLElement): void {
     event.preventDefault()
     if (fields.disabled || !input.value.trim()) return
     void run(async () => {
-      const { token: secret, ...created } = await api.createAPIKey(input.value)
+      const { token: secret, ...created } = await api.createAPIKey(input.value, scope.value)
       keys.push(created)
       input.value = ''
       token.value = secret

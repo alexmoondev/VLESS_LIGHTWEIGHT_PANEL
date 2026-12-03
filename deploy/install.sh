@@ -102,7 +102,8 @@ panel_port() {
     local port=443
     if [[ -f $port_file ]]; then
         port=$(<"$port_file")
-        [[ $port =~ ^20[0-9]{2}$ ]] || die "Некорректный порт панели в $port_file."
+        [[ $port =~ ^[1-9][0-9]{3,4}$ && $port -ge 1024 && $port -le 65535 ]] ||
+            die "Некорректный порт панели в $port_file."
     fi
     printf '%s\n' "$port"
 }
@@ -275,6 +276,17 @@ install_atomic() {
         rm -f -- "$staged"
         return 1
     fi
+}
+
+install_port_control() {
+    install -d -m 0755 /usr/local/lib/ez-x
+    install_atomic "$source_dir/deploy/panel-port.py" /usr/local/lib/ez-x/panel-port.py 0644
+    for extension in service path; do
+        install_atomic "$source_dir/deploy/ez-x-port.$extension" "/etc/systemd/system/ez-x-port.$extension" 0644
+    done
+    python3 /usr/local/lib/ez-x/panel-port.py --initialize
+    systemctl daemon-reload
+    systemctl enable --now ez-x-port.path
 }
 
 write_self_sni_location() {
@@ -469,6 +481,7 @@ update_panel() {
                 jq -e '.status == "ok"' >/dev/null; }; then
             if [[ $mode == --update ]]; then
                 enable_http_self_sni "$domain" || die 'Не удалось настроить Self-SNI по HTTP.'
+                if [[ -f $site ]]; then install_port_control; fi
             fi
             update_pending=false
             if [[ $mode == --update ]]; then
@@ -889,6 +902,7 @@ printf '%s\n' "$port" >"$work/panel-port"
 install_atomic "$work/panel-port" "$port_file" 0600
 printf '%s\n' "$domain" >"$work/installed"
 install_atomic "$work/installed" "$install_dir/installed" 0600
+install_port_control
 rm -f -- "$pending" "$pending_password"
 success 'Установка EZ-X завершена.'
 while IFS= read -r line; do success "$line"; done <"$access_file"

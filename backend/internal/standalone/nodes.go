@@ -63,6 +63,24 @@ func (m *Manager) Nodes() []Node {
 	return slices.Clone(m.state.Nodes)
 }
 
+func (m *Manager) SetNodeOrigin(id, origin string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	index := slices.IndexFunc(m.state.Nodes, func(node Node) bool { return node.ID == id })
+	if index < 0 {
+		return ErrNotFound
+	}
+	for _, node := range m.state.Nodes {
+		if node.ID != id && node.Origin == origin {
+			return errors.New("a node with this address already exists")
+		}
+	}
+	next := m.state
+	next.Nodes = slices.Clone(next.Nodes)
+	next.Nodes[index].Origin = origin
+	return m.saveState(next)
+}
+
 func (m *Manager) AddNode(node Node) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()

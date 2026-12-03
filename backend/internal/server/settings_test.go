@@ -8,10 +8,13 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
+	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -20,6 +23,50 @@ import (
 	"vlesspanel/backend/internal/standalone"
 	"vlesspanel/backend/web"
 )
+
+func TestDirectPanelPortChecksLocalSocketAndSavesConfig(t *testing.T) {
+	addr, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer addr.Close()
+	port := addr.Addr().(*net.TCPAddr).Port
+	cfg := &config.Config{
+		Path: filepath.Join(t.TempDir(), "config.json"), Listen: "127.0.0.1:61337",
+		AdminUsername: "admin", AdminPasswordEnv: "test-password", SessionSecret: "test-secret", SessionTTLHours: 1,
+	}
+	panel, err := New(cfg, web.Dist)
+	if err != nil {
+		t.Fatal(err)
+	}
+	session, err := panel.auth.Sign("admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := func() int {
+		req := httptest.NewRequest(http.MethodPut, "/api/settings/port", strings.NewReader(fmt.Sprintf(`{"port":%d}`, port)))
+		req.AddCookie(&http.Cookie{Name: auth.SessionCookie, Value: session})
+		w := httptest.NewRecorder()
+		panel.mux.ServeHTTP(w, req)
+		return w.Code
+	}
+	if got := request(); got != http.StatusConflict {
+		t.Fatalf("occupied port returned %d", got)
+	}
+	_ = addr.Close()
+	if got := request(); got != http.StatusOK {
+		t.Fatalf("free port returned %d", got)
+	}
+	raw, err := os.ReadFile(cfg.Path)
+	if err != nil || !bytes.Contains(raw, []byte(addr.Addr().String())) {
+		t.Fatalf("the new listening address was not persisted: %v", err)
+	}
+	select {
+	case <-panel.restart:
+	default:
+		t.Fatal("restart was not requested")
+	}
+}
 
 func TestDomainOnly(t *testing.T) {
 	s, err := New(&config.Config{StatePath: filepath.Join(t.TempDir(), "state.json")}, web.Dist)

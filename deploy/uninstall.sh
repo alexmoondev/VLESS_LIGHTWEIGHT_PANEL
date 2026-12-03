@@ -19,6 +19,10 @@ flock -n 9 || { printf 'Установка, обновление или удал
     { printf 'Не найдена установка, созданная deploy/install.sh.\n' >&2; exit 1; }
 
 unit=/etc/systemd/system/ez-x.service
+if [[ -f /etc/systemd/system/ez-x-port.path ]]; then
+    systemctl disable --now ez-x-port.path
+    systemctl stop ez-x-port.service
+fi
 if [[ -f $unit ]]; then
     systemctl disable --now ez-x
 fi

@@ -1,4 +1,4 @@
-import { addonPages } from '../addon-pages'
+import { addonNavigation } from '../addon-pages'
 import type { Addon } from '../api'
 import { i18n } from '../i18n'
 import { $, esc } from '../util'
@@ -20,9 +20,9 @@ export function renderAddons(container: HTMLElement, catalog: Promise<Addon[]>):
       return
     }
     list.innerHTML = `<ul class="addon-list">${addons.map((addon) => {
-      const page = addonPages.find(({ id }) => id === addon.id)
-      const name = esc(page ? i18n.t(page.title) : addon.name)
-      return `<li>${page ? `<a href="#${page.path}">${name}</a>` : `<strong>${name}</strong>`}
+      const page = addonNavigation(addon)
+      const name = esc(page?.title ?? addon.name)
+      return `<li>${page ? `<a href="#${esc(page.path)}">${name}</a>` : `<strong>${name}</strong>`}
         <span class="muted">${esc(addon.version)}</span></li>`
     }).join('')}</ul>`
   }).catch((error: Error) => {

@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -152,6 +153,142 @@ func (s *Server) handleRemoveNode(w http.ResponseWriter, r *http.Request) {
 	}
 	s.remotes.health.Delete(id)
 	s.handleNodes(w, r)
+}
+
+func (s *Server) handleNodePort(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		Port int `json:"port"`
+	}
+	if err := readJSON(w, r, &input, 256); err != nil || input.Port < 1 || input.Port > 65535 {
+		httpError(w, http.StatusBadRequest, "invalid TCP port")
+		return
+	}
+	id := r.PathValue("id")
+	unlock, err := s.remotes.lock(r.Context(), id)
+	if err != nil {
+		return
+	}
+	defer unlock()
+	node, _, err := s.xray.NodeSnapshot(id, "", "")
+	if err != nil {
+		nodeError(w, err)
+		return
+	}
+	origin, err := url.Parse(node.Origin)
+	if err != nil {
+		nodeError(w, err)
+		return
+	}
+	origin.Host = net.JoinHostPort(origin.Hostname(), strconv.Itoa(input.Port))
+	if input.Port == 443 {
+		origin.Host = strings.TrimSuffix(origin.Host, ":443")
+	}
+	next := node
+	next.Origin = origin.String()
+	if next.Origin == node.Origin {
+		s.handleNodes(w, r)
+		return
+	}
+	var response struct{ Port int }
+	if err := s.remotes.request(r.Context(), node, http.MethodPut, nodeapi.PortPath, input, &response); err != nil {
+		httpError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	var inventory nodeapi.Inventory
+	if err := s.remotes.request(r.Context(), next, http.MethodGet, nodeapi.ConfigPath, nil, &inventory); err != nil || inventory.Domain == "" {
+		httpError(w, http.StatusBadGateway, "new node port is unreachable; the old port remains active")
+		return
+	}
+	if err := s.xray.SetNodeOrigin(id, next.Origin); err != nil {
+		nodeError(w, err)
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 12*time.Second)
+	defer cancel()
+	if err := s.remotes.request(ctx, next, http.MethodPost, nodeapi.PortPath, input, &response); err != nil {
+		retry, stop := context.WithTimeout(context.Background(), 5*time.Second)
+		defer stop()
+		if err = s.remotes.request(retry, next, http.MethodPost, nodeapi.PortPath, input, &response); err != nil {
+			if err := s.xray.SetNodeOrigin(id, node.Origin); err != nil {
+				httpError(w, http.StatusInternalServerError, "could not restore the previous node address")
+				return
+			}
+			httpError(w, http.StatusBadGateway, "could not confirm the new node port")
+			return
+		}
+	}
+	s.remotes.notify()
+	s.handleNodes(w, r)
+}
+
+func (s *Server) handleNodeXHTTPPort(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		Tag  string `json:"tag"`
+		Port int    `json:"port"`
+	}
+	if err := readJSON(w, r, &input, 4096); err != nil || input.Tag == "" || input.Port < 1 || input.Port > 65535 {
+		httpError(w, http.StatusBadRequest, "invalid XHTTP inbound or port")
+		return
+	}
+	id := r.PathValue("id")
+	unlock, err := s.remotes.lock(r.Context(), id)
+	if err != nil {
+		return
+	}
+	defer unlock()
+	node, _, err := s.xray.NodeSnapshot(id, "", "")
+	if err != nil {
+		nodeError(w, err)
+		return
+	}
+	var inventory nodeapi.Inventory
+	if err := s.remotes.request(r.Context(), node, http.MethodGet, nodeapi.ConfigPath, nil, &inventory); err != nil {
+		httpError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	config := inventory.Configuration
+	if config.Config, err = withXHTTPPort(config.Config, input.Tag, input.Port); err != nil {
+		httpError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := s.remotes.request(r.Context(), node, http.MethodPut, nodeapi.ConfigPath, config, &inventory); err != nil {
+		httpError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	if err := s.xray.UpdateNodeCatalog(id, inventory.Catalog); err != nil {
+		nodeError(w, err)
+		return
+	}
+	s.remotes.notify()
+	s.handleNodes(w, r)
+}
+
+func withXHTTPPort(raw json.RawMessage, tag string, port int) (json.RawMessage, error) {
+	var config map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &config); err != nil {
+		return nil, err
+	}
+	var inbounds []map[string]json.RawMessage
+	if err := json.Unmarshal(config["inbounds"], &inbounds); err != nil {
+		return nil, err
+	}
+	for _, inbound := range inbounds {
+		var current struct {
+			Tag            string
+			Protocol       string
+			StreamSettings struct{ Network string }
+		}
+		entry, _ := json.Marshal(inbound)
+		if err := json.Unmarshal(entry, &current); err != nil {
+			return nil, err
+		}
+		if current.Tag == tag && current.Protocol == "vless" && current.StreamSettings.Network == "xhttp" {
+			inbound["port"] = json.RawMessage(strconv.Itoa(port))
+			config["inbounds"], _ = json.Marshal(inbounds)
+			return json.Marshal(config)
+		}
+	}
+	return nil, errors.New("XHTTP inbound not found")
 }
 
 func nodeError(w http.ResponseWriter, err error) {

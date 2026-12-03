@@ -1,6 +1,6 @@
 import { i18n } from './i18n'
 import { icons } from './icons'
-import { addonPages } from './addon-pages'
+import { addonNavigation } from './addon-pages'
 import { api, type Addon } from './api'
 import { esc, $ } from './util'
 import { panelName } from './branding'
@@ -76,12 +76,13 @@ export function buildShell(root: HTMLElement, currentPath: string, username: str
   return {
     content: $('#page-content', root),
     showAddons: (addons) => {
-      for (const page of addonPages) {
-        if (!addons.some(({ id }) => id === page.id)) continue
+      for (const addon of addons) {
+        const page = addonNavigation(addon)
+        if (!page) continue
         const active = page.path === currentPath
         settingsLink.insertAdjacentHTML('beforebegin', `
-          <a class="nav-link${active ? ' active' : ''}" href="#${page.path}"${active ? ' aria-current="page"' : ''}>
-            ${icons.addons()} <span>${esc(i18n.t(page.navTitle))}</span>
+          <a class="nav-link${active ? ' active' : ''}" href="#${esc(page.path)}"${active ? ' aria-current="page"' : ''}>
+            ${icons.addons()} <span>${esc(page.navTitle)}</span>
           </a>`)
       }
     },

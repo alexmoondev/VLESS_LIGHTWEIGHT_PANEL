@@ -2,12 +2,15 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/hex"
 	"errors"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"syscall"
 	"time"
@@ -34,20 +37,24 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	ports := standalone.NodePorts{
+	inboundPorts := standalone.NodePorts{
 		VLESS:    nodePort("PLP_NODE_VLESS_PORT"),
 		Hysteria: nodePort("PLP_NODE_HYSTERIA_PORT"),
 	}
-	if err := manager.InitializeNodeWithPorts(os.Getenv("PLP_NODE_REALITY_SNI"), os.Getenv("PLP_NODE_REALITY_TARGET"), cert, key, ports); err != nil {
+	if err := manager.InitializeNodeWithPorts(os.Getenv("PLP_NODE_REALITY_SNI"), os.Getenv("PLP_NODE_REALITY_TARGET"), cert, key, inboundPorts); err != nil {
 		log.Fatal(err)
 	}
 	listen := os.Getenv("PLP_NODE_LISTEN")
 	if listen == "" {
 		listen = ":8443"
 	}
+	keyPair, err := tls.LoadX509KeyPair(cert, key)
+	if err != nil {
+		log.Fatal(err)
+	}
 	server := &http.Server{
 		Addr:              listen,
-		Handler:           nodeapi.Handler(manager, token),
+		TLSConfig:         &tls.Config{Certificates: []tls.Certificate{keyPair}},
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       20 * time.Second,
 		WriteTimeout:      35 * time.Second,
@@ -55,6 +62,19 @@ func main() {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	ports, err := nodeapi.OpenPorts(listen, filepath.Join(filepath.Dir(path), "api-port"), func(listener net.Listener) {
+		log.Printf("EZ-X node API listening on %s", listener.Addr())
+		go func() {
+			if err := server.ServeTLS(listener, "", ""); err != nil && !errors.Is(err, net.ErrClosed) && !errors.Is(err, http.ErrServerClosed) {
+				log.Printf("node API listener stopped: %v", err)
+			}
+		}()
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	server.Handler = nodeapi.HandlerWithPorts(manager, token, ports)
+	ports.Serve()
 	coreContext, stopCore := context.WithCancel(context.Background())
 	defer stopCore()
 	coreDone := make(chan struct{})
@@ -72,15 +92,9 @@ func main() {
 			_ = server.Close()
 		}
 	}()
-	log.Printf("EZ-X node API listening on %s", listen)
-	err = server.ListenAndServeTLS(cert, key)
-	stop()
 	<-shutdownDone
 	stopCore()
 	<-coreDone
-	if !errors.Is(err, http.ErrServerClosed) {
-		log.Fatal(err)
-	}
 }
 
 func nodePort(name string) int {

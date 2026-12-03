@@ -38,7 +38,7 @@ export interface NodeInfo {
 }
 
 export interface PanelSettings {
-  panel: PanelSettingsInput & { name: string; listen: string; admin_username: string; https_active: boolean }
+  panel: PanelSettingsInput & { name: string; listen: string; admin_username: string; https_active: boolean; public_port?: number }
   xray: CoreStatus
 }
 

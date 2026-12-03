@@ -89,15 +89,17 @@ type state struct {
 	RotationChangedAt time.Time `json:"rotation_changed_at,omitempty"`
 	Configuration
 	PanelTLS
-	PanelName              string                 `json:"panel_name,omitempty"`
-	SelfSNIHTML            string                 `json:"self_sni_html,omitempty"`
-	SubscriptionAppearance SubscriptionAppearance `json:"subscription_appearance,omitzero"`
-	ExternalInbounds       []ExternalInbound      `json:"external_inbounds,omitempty"`
-	APIKeys                []storedAPIKey         `json:"api_keys,omitempty"`
-	Clients                []Client               `json:"clients"`
-	BlockedIPs             []string               `json:"blocked_ips,omitempty"`
-	BlockedCountries       []string               `json:"blocked_countries,omitempty"`
-	Nodes                  []Node                 `json:"nodes,omitempty"`
+	PanelName              string                   `json:"panel_name,omitempty"`
+	SelfSNIHTML            string                   `json:"self_sni_html,omitempty"`
+	SubscriptionAppearance SubscriptionAppearance   `json:"subscription_appearance,omitzero"`
+	ExternalInbounds       []ExternalInbound        `json:"external_inbounds,omitempty"`
+	APIKeys                []storedAPIKey           `json:"api_keys,omitempty"`
+	TelegramOrders         map[string]TelegramOrder `json:"telegram_orders,omitempty"`
+	TelegramTrials         map[int64]string         `json:"telegram_trials,omitempty"`
+	Clients                []Client                 `json:"clients"`
+	BlockedIPs             []string                 `json:"blocked_ips,omitempty"`
+	BlockedCountries       []string                 `json:"blocked_countries,omitempty"`
+	Nodes                  []Node                   `json:"nodes,omitempty"`
 	replica                bool
 	leaseUntil             time.Time
 }

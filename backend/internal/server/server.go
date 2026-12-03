@@ -39,6 +39,7 @@ type Server struct {
 	remotes       *remoteNodes
 	ipGeo         geoResolver
 	credentialsMu sync.Mutex
+	telegramMu    sync.Mutex
 	tlsConfig     *tls.Config
 }
 
@@ -156,8 +157,15 @@ func (s *Server) routes(dist embed.FS) {
 	mux.HandleFunc("POST /api/keys", s.auth.Require(s.handleCreateAPIKey))
 	mux.HandleFunc("DELETE /api/keys/{id}", s.auth.Require(s.handleRevokeAPIKey))
 	mux.HandleFunc("GET /api/addons", s.auth.Require(s.handleAddons))
+	mux.HandleFunc("GET /api/addons/{id}/page", s.auth.Require(s.handleAddonPage))
 	mux.HandleFunc("GET /api/addons/telegram-bot", s.auth.Require(s.handleTelegramAddon))
 	mux.HandleFunc("PUT /api/addons/telegram-bot", s.auth.Require(s.handleTelegramAddon))
+	mux.HandleFunc("POST /api/addons/telegram-bot/ready", s.auth.RequireBearer(s.xray.ValidTelegramTrialKey, s.handleTelegramReady))
+	mux.HandleFunc("POST /api/addons/telegram-bot/setup", s.auth.Require(s.handleTelegramSetup))
+	mux.HandleFunc("POST /api/addons/telegram-bot/preview", s.auth.Require(s.handleTelegramPreview))
+	mux.HandleFunc("POST /api/addons/telegram-bot/gateways/{action}", s.auth.RequireBearer(s.xray.ValidTelegramTrialKey, s.handleTelegramGateway))
+	mux.HandleFunc("POST /api/addons/telegram-bot/stars/{action}", s.auth.RequireBearer(s.xray.ValidTelegramTrialKey, s.handleTelegramStars))
+	mux.HandleFunc("POST /api/addons/telegram-bot/trial", s.auth.RequireBearer(s.xray.ValidTelegramTrialKey, s.handleTelegramTrial))
 
 	requireAPI := s.auth.RequireAPI(s.xray.ValidAPIKey)
 	mux.HandleFunc("GET /api/stats/system", requireAPI(s.handleStats))
@@ -165,6 +173,8 @@ func (s *Server) routes(dist embed.FS) {
 	mux.HandleFunc("GET /api/nodes", requireAPI(s.handleNodes))
 	mux.HandleFunc("POST /api/nodes", requireAPI(s.handleAddNode))
 	mux.HandleFunc("DELETE /api/nodes/{id}", requireAPI(s.handleRemoveNode))
+	mux.HandleFunc("PUT /api/nodes/{id}/port", s.auth.Require(s.handleNodePort))
+	mux.HandleFunc("PUT /api/nodes/{id}/xhttp-port", s.auth.Require(s.handleNodeXHTTPPort))
 	mux.HandleFunc("GET /api/nodes/{id}/inbounds", requireAPI(s.handleNodeConfiguration))
 	mux.HandleFunc("PUT /api/nodes/{id}/inbounds", requireAPI(s.handleNodeConfiguration))
 	mux.HandleFunc("GET /api/inbounds", requireAPI(s.handleInbounds))
@@ -193,6 +203,7 @@ func (s *Server) routes(dist embed.FS) {
 	mux.HandleFunc("POST /api/inbounds/external/import", requireAPI(s.handleImportExternal))
 	mux.HandleFunc("GET /api/settings", requireAPI(s.handleSettings))
 	mux.HandleFunc("PUT /api/settings", requireAPI(s.handleSetSettings))
+	mux.HandleFunc("PUT /api/settings/port", s.auth.Require(s.handlePanelPort))
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusNotFound, "endpoint not found")
 	})
@@ -332,10 +343,12 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 			Listen        string `json:"listen"`
 			AdminUsername string `json:"admin_username"`
 			HTTPSActive   bool   `json:"https_active"`
+			PublicPort    int    `json:"public_port,omitempty"`
 		}{
 			PanelSettings: s.xray.PanelSettings(),
 			Name:          s.xray.PanelName(), Listen: s.cfg.Listen, AdminUsername: s.auth.Username(),
 			HTTPSActive: s.tlsConfig != nil,
+			PublicPort:  readPublicPort().Port,
 		},
 		"xray": s.xray.Status(),
 	})

@@ -1,0 +1,7 @@
+[Unit]
+Description=Apply an EZ-X public HTTPS port change
+After=nginx.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /usr/local/lib/ez-x/panel-port.py

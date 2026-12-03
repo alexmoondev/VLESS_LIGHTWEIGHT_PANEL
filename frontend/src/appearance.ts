@@ -20,10 +20,15 @@ type Appearance = {
   editor: typeof editorThemes[number]
   bgImage: string
   bgDim: number
+  bgColor: string
 }
 
 const storageKey = 'ezx-appearance'
-const defaultAppearance: Appearance = { mode: 'dark', palette: 'amber', editor: 'dracula', bgImage: '', bgDim: 0.35 }
+const defaultAppearance: Appearance = { mode: 'dark', palette: 'amber', editor: 'dracula', bgImage: '', bgDim: 0.35, bgColor: '#000000' }
+
+function backgroundColor(value: unknown): string {
+  return typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value) ? value : defaultAppearance.bgColor
+}
 
 function option<T extends string>(choices: readonly T[], value: unknown): T {
   return choices.find((choice) => choice === value) ?? choices[0]
@@ -39,6 +44,7 @@ export function getAppearance(): Appearance {
     editor: option(editorThemes, saved?.editor),
     bgImage: typeof saved?.bgImage === 'string' ? saved.bgImage : '',
     bgDim: typeof saved?.bgDim === 'number' ? Math.min(Math.max(saved.bgDim, 0), 0.9) : defaultAppearance.bgDim,
+    bgColor: backgroundColor(saved?.bgColor),
   }
 }
 
@@ -47,7 +53,9 @@ function applyAppearance(appearance: Appearance): void {
   dataset.colorMode = appearance.mode
   dataset.palette = appearance.palette
   style.setProperty('--shell-image', appearance.bgImage ? `url("${appearance.bgImage}")` : 'none')
-  style.setProperty('--shell-dim', appearance.bgImage ? String(appearance.bgDim) : '0')
+  style.setProperty('--shell-overlay', appearance.bgImage
+    ? `color-mix(in srgb, ${appearance.bgColor} ${appearance.bgDim * 100}%, transparent)`
+    : 'transparent')
 }
 
 export function setAppearancePreference(field: keyof Appearance, value: string | number): void {
@@ -58,6 +66,7 @@ export function setAppearancePreference(field: keyof Appearance, value: string |
     case 'editor': appearance.editor = option(editorThemes, value); break
     case 'bgImage': appearance.bgImage = typeof value === 'string' ? value : ''; break
     case 'bgDim': appearance.bgDim = Math.min(Math.max(Number(value) || 0, 0), 0.9); break
+    case 'bgColor': appearance.bgColor = backgroundColor(value); break
   }
   try {
     localStorage.setItem(storageKey, JSON.stringify(appearance))

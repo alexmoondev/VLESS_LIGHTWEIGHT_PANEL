@@ -2,7 +2,12 @@
 /deploy/uninstall.sh text eol=lf
 /deploy/certbot-deploy.sh text eol=lf
 /deploy/freemyip-update.sh text eol=lf
+/deploy/ez-x-port.* text eol=lf
+/deploy/panel-port.py text eol=lf
 /node/install.sh text eol=lf
 /node/ez-x-node.service text eol=lf
 /addons/telegram-bot/install.sh text eol=lf
+/addons/telegram-bot/sync-config.sh text eol=lf
+/addons/telegram-bot/ez-x-telegram-config.* text eol=lf
+/addons/hello-world/install.sh text eol=lf
 /addons/telegram-bot/ez-x-telegram-bot.service text eol=lf

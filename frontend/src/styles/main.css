@@ -349,6 +349,44 @@ fieldset.standalone-fields,
   white-space: pre-line;
 }
 
+.addon-frame {
+  display: block;
+  width: 100%;
+  min-height: 65vh;
+  border: 0;
+  border-radius: 0.75rem;
+}
+
+.addon-payment-list {
+  margin: 0;
+  padding: 0.75rem;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+}
+
+.addon-photo-preview {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  margin-block: 0.5rem;
+}
+
+.addon-photo-preview img {
+  max-width: min(12rem, 55%);
+  max-height: 8rem;
+  object-fit: contain;
+  border-radius: 0.35rem;
+}
+
+.telegram-payment-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  width: fit-content;
+  margin-block: 0.5rem;
+}
+
 .addon-list {
   padding-inline-start: 1.25rem;
   margin: 0 0 1rem;
@@ -611,12 +649,19 @@ textarea.xray-json {
   display: flex;
   min-height: 100vh;
   background-image:
-    linear-gradient(rgb(0 0 0 / var(--shell-dim, 0)), rgb(0 0 0 / var(--shell-dim, 0))),
+    linear-gradient(var(--shell-overlay, transparent), var(--shell-overlay, transparent)),
     var(--shell-image, none);
   background-size: auto, cover;
   background-position: 0 0, center;
   background-repeat: repeat, no-repeat;
   background-attachment: scroll, fixed;
+}
+
+.bg-color-picker input[type='color'] {
+  width: 1.65rem;
+  height: 1.4rem;
+  padding: 0;
+  cursor: pointer;
 }
 
 .sidebar {

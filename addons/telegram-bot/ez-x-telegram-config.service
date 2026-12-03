@@ -1,0 +1,8 @@
+[Unit]
+Description=Apply EZ-X Telegram bot settings
+ConditionPathExists=/var/lib/ez-x/addons/telegram-bot.json
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/ez-x/telegram-bot-sync
+UMask=0077

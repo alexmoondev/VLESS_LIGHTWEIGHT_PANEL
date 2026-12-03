@@ -1,0 +1,6 @@
+{
+  "id": "hello-world",
+  "name": "Привет, мир!",
+  "version": "0.1.0",
+  "ui": "html"
+}

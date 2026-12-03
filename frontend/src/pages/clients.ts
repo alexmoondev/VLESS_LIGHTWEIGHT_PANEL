@@ -310,13 +310,13 @@ export function renderClients(container: HTMLElement): () => void {
   }
 }
 
-function numberField(name: string, value: number, step = '1', max = '2147483647'): string {
+export function numberField(name: string, value: number, step = '1', max = '2147483647'): string {
   return `<label class="field"><span>${tr(name)}</span>
     <input name="${name}" type="number" min="0" max="${max}" step="${step}" value="${value}" required>
   </label>`
 }
 
-function localDate(value?: string | null): string {
+export function localDate(value?: string | null): string {
   if (!value) return ''
   const date = new Date(value)
   return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16)

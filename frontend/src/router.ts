@@ -1,4 +1,4 @@
-import { addonPages } from './addon-pages'
+import { loadAddonPage } from './addon-pages'
 import { api, type Addon } from './api'
 import { i18n } from './i18n'
 import { buildShell } from './layout'
@@ -117,8 +117,8 @@ async function render(): Promise<void> {
 
   const [page, query] = path.split('?', 2)
   const nodeId = new URLSearchParams(query).get('node') ?? undefined
-  const addonPage = addonPages.find(({ path }) => path === page)
-  const catalog = loadAddonCatalog(page === '/addons' || Boolean(addonPage))
+  const addonPage = /^\/addons\/[a-z0-9][a-z0-9-]{0,62}$/.test(page)
+  const catalog = loadAddonCatalog(page === '/addons' || addonPage)
   const renderPage = page === '/inbounds'
     ? (el: HTMLElement) => renderInbounds(el, nodeId)
     : page === '/addons'
@@ -126,7 +126,7 @@ async function render(): Promise<void> {
         const { renderAddons } = await import('./pages/addons')
         return (el) => renderAddons(el, catalog)
       })
-      : addonPage ? lazyPage(addonPage.load) : pages[page] ?? renderDashboard
+      : addonPage ? lazyPage(() => loadAddonPage(page, catalog)) : pages[page] ?? renderDashboard
   app.className = ''
   app.innerHTML = ''
   const shell = buildShell(app, page === '/inbounds/external' ? '/inbounds' : page, username || 'admin')
